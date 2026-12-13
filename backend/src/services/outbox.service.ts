@@ -1,13 +1,35 @@
 import { OutboxStatus } from '@prisma/client';
-import prisma from '../config/prisma';
+import net from 'net';
+import prisma, { isDbWritable } from '../config/prisma';
 import { emitInventoryEvent, emitTransferEvent, emitInvoiceEodEvent } from '../config/kafka';
 
 const MAX_RETRIES = 5;
 const BATCH_SIZE = 20;
 
+function isKafkaReachable(): Promise<boolean> {
+  const firstBroker = (process.env.KAFKA_BROKERS || 'kafka:9092').split(',')[0].trim();
+  const [host, portStr] = firstBroker.split(':');
+  const port = Number(portStr || 9092);
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: host || 'kafka', port });
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(800);
+    socket.on('connect', () => finish(true));
+    socket.on('timeout', () => finish(false));
+    socket.on('error', () => finish(false));
+  });
+}
+
 export class OutboxService {
   private static timer: NodeJS.Timeout | null = null;
   private static isFlushing = false;
+  private static lastDlqProbeAt = 0;
 
   static startWorker(intervalMs = 2000) {
     if (this.timer) return;
@@ -18,7 +40,7 @@ export class OutboxService {
   }
 
   static async flush(): Promise<{ processed: number; succeeded: number; failed: number }> {
-    if (this.isFlushing) return { processed: 0, succeeded: 0, failed: 0 };
+    if (this.isFlushing || !isDbWritable()) return { processed: 0, succeeded: 0, failed: 0 };
     this.isFlushing = true;
 
     let processed = 0;
@@ -26,6 +48,43 @@ export class OutboxService {
     let failed = 0;
 
     try {
+      // Tự động giải cứu các bản ghi PROCESSING bị kẹt quá 20 giây (do restart hoặc lỗi tạm thời)
+      const staleBefore = new Date(Date.now() - 20_000);
+      await prisma.suKienDongBo.updateMany({
+        where: {
+          trangThaiGui: OutboxStatus.PROCESSING,
+          OR: [
+            { ngayGui: { lt: staleBefore } },
+            { ngayGui: null, ngayTao: { lt: staleBefore } },
+          ],
+        },
+        data: {
+          trangThaiGui: OutboxStatus.PENDING,
+          ngayGui: null,
+        },
+      });
+
+      // Nếu đang có bản tin FAILED (Outbox DLQ) và Kafka đã sống lại -> tự phát bù
+      const now = Date.now();
+      if (now - this.lastDlqProbeAt >= 6000) {
+        this.lastDlqProbeAt = now;
+        const failedCount = await prisma.suKienDongBo.count({
+          where: { trangThaiGui: OutboxStatus.FAILED },
+        });
+        if (failedCount > 0 && (await isKafkaReachable())) {
+          await prisma.suKienDongBo.updateMany({
+            where: { trangThaiGui: OutboxStatus.FAILED },
+            data: {
+              trangThaiGui: OutboxStatus.PENDING,
+              soLanThu: 0,
+              ngayGui: null,
+              loiCuoi: null,
+            },
+          });
+          console.log(`🔁 [OUTBOX-RECOVERY] Kafka đã kết nối lại — đưa ${failedCount} sự kiện từ DLQ về PENDING để phát bù.`);
+        }
+      }
+
       const pendingRows = await prisma.suKienDongBo.findMany({
         where: { trangThaiGui: OutboxStatus.PENDING },
         orderBy: { ngayTao: 'asc' },
@@ -40,7 +99,7 @@ export class OutboxService {
         // Claim optimistic lock: chuyển từ PENDING -> PROCESSING
         const claimed = await prisma.suKienDongBo.updateMany({
           where: { id: row.id, trangThaiGui: OutboxStatus.PENDING },
-          data: { trangThaiGui: OutboxStatus.PROCESSING },
+          data: { trangThaiGui: OutboxStatus.PROCESSING, ngayGui: new Date() },
         });
         if (claimed.count === 0) continue;
 
@@ -85,6 +144,7 @@ export class OutboxService {
             data: {
               trangThaiGui: isDead ? OutboxStatus.FAILED : OutboxStatus.PENDING,
               soLanThu: nextRetries,
+              ngayGui: null,
               loiCuoi: err?.message || 'Lỗi gửi sự kiện Kafka',
             },
           });
@@ -94,6 +154,8 @@ export class OutboxService {
           }
         }
       }
+    } catch (outerErr: any) {
+      console.warn(`⚠️ [OUTBOX-WORKER] Tạm hoãn chu kỳ flush do lỗi CSDL: ${outerErr?.message || outerErr}`);
     } finally {
       this.isFlushing = false;
     }

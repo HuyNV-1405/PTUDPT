@@ -21,7 +21,7 @@ Hạ tầng đồng bộ & điều phối dùng chung:
   - `wms.transfer.events`: Theo dõi trạng thái SAGA chuyển kho liên Site.
   - `wms.sync.periodic`: Nhịp đối soát snapshot định kỳ mỗi 30 giây.
   - `wms.invoice.eod`: Đồng bộ tổng hợp Hóa đơn cuối ngày (End-of-Day) từ HN & HCM về Site Chính.
-- **`wms_sync_service` (`:5055`):** Kafka Consumer/Coordinator xử lý đồng bộ thời gian thực, đối soát snapshot 30s (`reconciliation`), hàng đợi lỗi **DLQ** tự retry, và lập lịch chốt sổ Hóa đơn cuối ngày lúc `23:55` (giờ `Asia/Ho_Chi_Minh`).
+- **`wms_sync_service` (`:5055`):** Kafka Consumer/Coordinator xử lý đồng bộ thời gian thực, đối soát snapshot 30s (`reconciliation`), hàng đợi lỗi **DLQ** tự retry, và lập lịch tự động chốt sổ Hóa đơn sang ngày mới lúc `00:00` (giờ `Asia/Ho_Chi_Minh`).
 
 ---
 
@@ -188,7 +188,7 @@ Hệ thống thiết kế gọn với **2 vai trò (`ADMIN` và `QUAN_LY_KHO`)**
 5. **Giao dịch phân tán SAGA liên Site có Bù trừ:** Điều chuyển kho `KHO-HN` $\leftrightarrow$ `KHO-HCM` thực hiện Phase 1 (trừ nguồn), Phase 2 (cộng đích) qua HTTP Load Balancer; tự động gọi Phase 3 (`/api/sync/saga/compensate`) hoàn trả nếu Site đích lỗi, theo dõi qua `sagaId` & `sagaStatus`.
 6. **Đối soát Snapshot tự động mỗi 30 giây (Reconciliation):** `wms_sync_service` đối chiếu tồn kho thực tế từ HN/HCM về Site Chính qua `/api/sync/snapshot` và tự vá sai lệch qua `/api/sync/apply-stock`.
 7. **Hóa đơn & Tổng hợp Cuối ngày qua Kafka + Xuất CSV:**
-   - Tại Site con: tự động tổng hợp các phiếu Nhập/Xuất đã `APPROVED` (không đồng bộ phiếu `PENDING`), hỗ trợ lọc loại phiếu, lọc ngày, nút **`Chốt & Đồng bộ Hóa đơn ngay`** (và lịch tự động `23:55` giờ VN).
+   - Tại Site con: tự động tổng hợp các phiếu Nhập/Xuất đã `APPROVED` (không đồng bộ phiếu `PENDING`), hỗ trợ lọc loại phiếu, lọc ngày, nút **`Chốt & Đồng bộ Hóa đơn ngay`** (và tự động chốt đẩy dữ liệu ngày cũ sang ngày mới lúc `00:00` giờ VN nếu nhân viên quên đẩy thủ công).
    - Tại Site chính: nhận tổng hợp cuối ngày qua topic `wms.invoice.eod` (idempotent theo `(maKho, ngayBaoCao)`), gộp cả đơn duyệt trực tiếp tại Site Chính, và xuất file **CSV UTF-8 BOM** chuẩn Excel tiếng Việt.
 8. **Nhất quán Cảnh báo tồn kho & Danh mục:** Thêm sản phẩm với nhà cung cấp nhập tự do tự tạo `NhaCungCap` và đồng bộ sang cả 3 Site; cảnh báo tồn kho (`DUOI_MUC_TOI_THIEU`, `HET_HANG`, `VUOT_MUC_TOI_DA`) được đồng bộ nhất quán giữa Site con và Site Chính.
 9. **Distributed Tracing & Monitoring:** Hỗ trợ header `x-trace-id` (`tr-...`) xuyên suốt HTTP $\rightarrow$ SAGA $\rightarrow$ Kafka $\rightarrow$ Sync Service và các endpoint giám sát:

@@ -700,6 +700,48 @@ export class InvoiceService {
   }
 
   /**
+   * Tự động quét và đẩy bù toàn bộ các ngày quá khứ (< hôm nay giờ VN) có Hóa đơn chưa đồng bộ EOD.
+   * Dùng cho lịch tự động 00:00 (giờ VN) hoặc khi khởi động lại hệ thống sau khi tắt máy qua đêm.
+   */
+  static async syncPendingPastDaysEod() {
+    const siteId = getSiteId();
+    if (siteId === 'SITE_CENTRAL') {
+      return { skipped: true, reason: 'SITE_CENTRAL' };
+    }
+
+    await this.syncLocalInvoicesFromApprovedDocs();
+    const maKho = getBranchWarehouseCode(siteId);
+    const todayVn = getVnDateString();
+
+    const unsyncedRows = await prisma.hoaDon.findMany({
+      where: {
+        ...(maKho ? { maKho } : {}),
+        daDongBo: false,
+        ngayHoaDon: { lt: todayVn },
+      },
+      select: { ngayHoaDon: true },
+      distinct: ['ngayHoaDon'],
+      orderBy: { ngayHoaDon: 'asc' },
+    });
+
+    const syncedDates = [];
+    for (const row of unsyncedRows) {
+      const res = await this.closeAndSyncEodInvoices({
+        ngayBaoCao: row.ngayHoaDon,
+        nguonDongBo: 'AUTO_EOD',
+      });
+      syncedDates.push(res);
+    }
+
+    return {
+      siteId,
+      todayVn,
+      pastDaysSyncedCount: syncedDates.length,
+      syncedDates,
+    };
+  }
+
+  /**
    * Site chính tiếp nhận bản tin tổng hợp Hóa đơn cuối ngày từ Kafka (Idempotent upsert).
    */
   static async applyCentralEodPayload(payload: {

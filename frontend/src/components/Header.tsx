@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, NotificationItem } from '../types';
-import { UserCheck, LogOut, Bell, Server, Network, RefreshCw, Lock } from 'lucide-react';
+import { UserCheck, LogOut, Bell, Server, Network, RefreshCw, Lock, Database } from 'lucide-react';
 import { NotificationDropdown } from './NotificationDropdown';
 import { SITES, getActiveSite, setActiveSite, isSiteLocked, SiteConfig } from '../api/client';
 
@@ -27,10 +27,18 @@ export const Header: React.FC<HeaderProps> = ({
   onMarkAllNotificationsRead,
   onSelectNotification,
 }) => {
+  const getDefaultDbName = (siteId: string) => {
+    if (siteId === 'SITE_HN') return 'db_hn_primary';
+    if (siteId === 'SITE_HCM') return 'db_hcm_primary';
+    return 'db_central_primary';
+  };
+
   const [showNotifications, setShowNotifications] = useState(false);
   const [activeSite, setActiveSiteState] = useState<SiteConfig>(getActiveSite());
   const [servingNode, setServingNode] = useState<string>('central_app_1');
   const [servingLb, setServingLb] = useState<string>('Nginx LB :8000');
+  const [servingDb, setServingDb] = useState<string>(() => getDefaultDbName(getActiveSite().id));
+  const [servingDbRole, setServingDbRole] = useState<string>('PRIMARY');
   const [isRotating, setIsRotating] = useState<boolean>(false);
 
   const lockInfo = isSiteLocked(user);
@@ -41,6 +49,8 @@ export const Header: React.FC<HeaderProps> = ({
       if (event.detail) {
         if (event.detail.nodeName) setServingNode(event.detail.nodeName);
         if (event.detail.lbName) setServingLb(event.detail.lbName);
+        if (event.detail.dbNode) setServingDb(event.detail.dbNode);
+        if (event.detail.dbRole) setServingDbRole(event.detail.dbRole);
         setIsRotating(true);
         setTimeout(() => setIsRotating(false), 500);
       }
@@ -52,6 +62,8 @@ export const Header: React.FC<HeaderProps> = ({
       if (found) {
         setActiveSiteState(found);
         setServingLb(`Nginx LB :${found.lbPort}`);
+        setServingDb(getDefaultDbName(found.id));
+        setServingDbRole('PRIMARY');
       }
     };
 
@@ -129,6 +141,44 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="text-slate-400">|</span>
           <span className="text-slate-600 font-mono text-[11px]">{servingLb}</span>
           <RefreshCw className={`w-3 h-3 text-emerald-600 ${isRotating ? 'animate-spin' : ''}`} />
+        </div>
+
+        {/* Badge hiển thị Database Node đang phục vụ (Minh chứng Failover Primary -> Replica) */}
+        <div
+          className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border shadow-sm transition-colors ${
+            servingDbRole === 'PROMOTED_PRIMARY'
+              ? 'bg-amber-50 text-amber-900 border-amber-300'
+              : servingDbRole === 'READONLY_STANDBY' || servingDbRole === 'DISCONNECTED'
+                ? 'bg-rose-50 text-rose-900 border-rose-300'
+                : 'bg-sky-50 text-sky-900 border-sky-200'
+          }`}
+          title="Node CSDL đang phục vụ: tự chuyển sang Replica khi Primary sập và được promote"
+        >
+          <Database
+            className={`w-3.5 h-3.5 ${
+              servingDbRole === 'PROMOTED_PRIMARY'
+                ? 'text-amber-600'
+                : servingDbRole === 'READONLY_STANDBY' || servingDbRole === 'DISCONNECTED'
+                  ? 'text-rose-600'
+                  : 'text-sky-600'
+            }`}
+          />
+          <span>
+            DB:{' '}
+            <strong className="font-mono bg-white px-1.5 py-0.5 rounded border border-current/20">
+              {servingDbRole === 'DISCONNECTED' ? 'Mất kết nối' : servingDb}
+            </strong>
+          </span>
+          {servingDbRole === 'PROMOTED_PRIMARY' && (
+            <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500 text-white">
+              FAILOVER
+            </span>
+          )}
+          {servingDbRole === 'READONLY_STANDBY' && (
+            <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-rose-600 text-white">
+              READ-ONLY
+            </span>
+          )}
         </div>
       </div>
 

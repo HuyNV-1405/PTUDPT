@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api, { setActiveSite } from './api/client';
 import {
   User,
@@ -91,8 +91,12 @@ export const App: React.FC = () => {
     initAuth();
   }, []);
 
-  // 2. Fetch full data when authenticated
-  const fetchAllData = async () => {
+  const isFetchingRef = useRef(false);
+
+  // 2. Fetch full data when authenticated (silent-safe: giữ dữ liệu cũ nếu lỗi mạng tạm thời)
+  const fetchAllData = useCallback(async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     try {
       const [
         dashboardRes,
@@ -110,18 +114,18 @@ export const App: React.FC = () => {
         notifRes,
       ] = await Promise.all([
         api.get('/inventory/dashboard').catch(() => ({ data: { data: null } })),
-        api.get('/products').catch(() => ({ data: { data: [] } })),
-        api.get('/products/categories').catch(() => ({ data: { data: [] } })),
-        api.get('/products/suppliers').catch(() => ({ data: { data: [] } })),
-        api.get('/products/customers').catch(() => ({ data: { data: [] } })),
-        api.get('/locations/warehouses').catch(() => ({ data: { data: [] } })),
-        api.get('/locations').catch(() => ({ data: { data: [] } })),
-        api.get('/inventory').catch(() => ({ data: { data: [] } })),
-        api.get('/receipts').catch(() => ({ data: { data: [] } })),
-        api.get('/dispatches').catch(() => ({ data: { data: [] } })),
-        api.get('/transfers').catch(() => ({ data: { data: [] } })),
-        api.get('/inventory/alerts').catch(() => ({ data: { data: [] } })),
-        api.get('/notifications').catch(() => ({ data: { data: [] } })),
+        api.get('/products').catch(() => ({ data: { data: null } })),
+        api.get('/products/categories').catch(() => ({ data: { data: null } })),
+        api.get('/products/suppliers').catch(() => ({ data: { data: null } })),
+        api.get('/products/customers').catch(() => ({ data: { data: null } })),
+        api.get('/locations/warehouses').catch(() => ({ data: { data: null } })),
+        api.get('/locations').catch(() => ({ data: { data: null } })),
+        api.get('/inventory').catch(() => ({ data: { data: null } })),
+        api.get('/receipts').catch(() => ({ data: { data: null } })),
+        api.get('/dispatches').catch(() => ({ data: { data: null } })),
+        api.get('/transfers').catch(() => ({ data: { data: null } })),
+        api.get('/inventory/alerts').catch(() => ({ data: { data: null } })),
+        api.get('/notifications').catch(() => ({ data: { data: null } })),
       ]);
 
       if (dashboardRes.data.data) setStats(dashboardRes.data.data);
@@ -139,18 +143,20 @@ export const App: React.FC = () => {
       if (notifRes.data.data) setNotifications(notifRes.data.data);
 
       if (currentUser?.role === 'ADMIN' || currentUser?.role === 'QUAN_LY_KHO') {
-        const auditRes = await api.get('/inventory/audits').catch(() => ({ data: { data: [] } }));
+        const auditRes = await api.get('/inventory/audits').catch(() => ({ data: { data: null } }));
         if (auditRes.data.data) setAudits(auditRes.data.data);
       }
 
       if (currentUser?.role === 'ADMIN') {
-        const usersRes = await api.get('/auth/users').catch(() => ({ data: { data: [] } }));
+        const usersRes = await api.get('/auth/users').catch(() => ({ data: { data: null } }));
         if (usersRes.data.data) setUsers(usersRes.data.data);
       }
     } catch (err) {
       console.error('Lỗi nạp dữ liệu:', err);
+    } finally {
+      isFetchingRef.current = false;
     }
-  };
+  }, [currentUser?.role]);
 
   useEffect(() => {
     if (currentUser) {
@@ -197,7 +203,28 @@ export const App: React.FC = () => {
     };
     window.addEventListener('wms:site-changed', handleSiteChanged);
     return () => window.removeEventListener('wms:site-changed', handleSiteChanged);
-  }, [currentUser]);
+  }, [fetchAllData]);
+
+  // Tự động cập nhật số liệu mượt mà theo thời gian thực trên cả 3 Site (mỗi 3.5s + ngay khi focus/mở lại tab)
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchAllData();
+      }
+    };
+
+    const intervalId = window.setInterval(refreshIfVisible, 3500);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [currentUser, fetchAllData]);
 
   // Auth actions
   const handleLogin = async (username: string, pass: string) => {

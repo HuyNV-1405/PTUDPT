@@ -121,6 +121,9 @@ services:
       NODE_ID: central_app_1
       LB_PORT: 8000
       DATABASE_URL: "postgresql://postgres:postgres@db_central_primary:5432/wms_central_db?schema=public"
+      DATABASE_REPLICA_URL: "postgresql://postgres:postgres@db_central_replica:5432/wms_central_db?schema=public"
+      DB_PRIMARY_NAME: "db_central_primary"
+      DB_REPLICA_NAME: "db_central_replica"
       JWT_SECRET: super_secret_jwt_key_wms_team8_2026
       KAFKA_BROKERS: "kafka:9092"
     ports:
@@ -145,6 +148,9 @@ services:
       NODE_ID: central_app_2
       LB_PORT: 8000
       DATABASE_URL: "postgresql://postgres:postgres@db_central_primary:5432/wms_central_db?schema=public"
+      DATABASE_REPLICA_URL: "postgresql://postgres:postgres@db_central_replica:5432/wms_central_db?schema=public"
+      DB_PRIMARY_NAME: "db_central_primary"
+      DB_REPLICA_NAME: "db_central_replica"
       JWT_SECRET: super_secret_jwt_key_wms_team8_2026
       KAFKA_BROKERS: "kafka:9092"
     ports:
@@ -252,6 +258,9 @@ services:
       NODE_ID: hn_app_1
       LB_PORT: 8001
       DATABASE_URL: "postgresql://postgres:postgres@db_hn_primary:5432/wms_hn_db?schema=public"
+      DATABASE_REPLICA_URL: "postgresql://postgres:postgres@db_hn_replica:5432/wms_hn_db?schema=public"
+      DB_PRIMARY_NAME: "db_hn_primary"
+      DB_REPLICA_NAME: "db_hn_replica"
       JWT_SECRET: super_secret_jwt_key_wms_team8_2026
       KAFKA_BROKERS: "kafka:9092"
     ports:
@@ -276,6 +285,9 @@ services:
       NODE_ID: hn_app_2
       LB_PORT: 8001
       DATABASE_URL: "postgresql://postgres:postgres@db_hn_primary:5432/wms_hn_db?schema=public"
+      DATABASE_REPLICA_URL: "postgresql://postgres:postgres@db_hn_replica:5432/wms_hn_db?schema=public"
+      DB_PRIMARY_NAME: "db_hn_primary"
+      DB_REPLICA_NAME: "db_hn_replica"
       JWT_SECRET: super_secret_jwt_key_wms_team8_2026
       KAFKA_BROKERS: "kafka:9092"
     ports:
@@ -383,6 +395,9 @@ services:
       NODE_ID: hcm_app_1
       LB_PORT: 8002
       DATABASE_URL: "postgresql://postgres:postgres@db_hcm_primary:5432/wms_hcm_db?schema=public"
+      DATABASE_REPLICA_URL: "postgresql://postgres:postgres@db_hcm_replica:5432/wms_hcm_db?schema=public"
+      DB_PRIMARY_NAME: "db_hcm_primary"
+      DB_REPLICA_NAME: "db_hcm_replica"
       JWT_SECRET: super_secret_jwt_key_wms_team8_2026
       KAFKA_BROKERS: "kafka:9092"
     ports:
@@ -407,6 +422,9 @@ services:
       NODE_ID: hcm_app_2
       LB_PORT: 8002
       DATABASE_URL: "postgresql://postgres:postgres@db_hcm_primary:5432/wms_hcm_db?schema=public"
+      DATABASE_REPLICA_URL: "postgresql://postgres:postgres@db_hcm_replica:5432/wms_hcm_db?schema=public"
+      DB_PRIMARY_NAME: "db_hcm_primary"
+      DB_REPLICA_NAME: "db_hcm_replica"
       JWT_SECRET: super_secret_jwt_key_wms_team8_2026
       KAFKA_BROKERS: "kafka:9092"
     ports:
@@ -457,5 +475,23 @@ services:
       - lb_central
       - lb_hn
       - lb_hcm
+    networks:
+      - wms-distributed-net
+
+  # =========================================================================
+  # CÔNG CỤ QUAN SÁT KAFKA TRỰC QUAN (KAFBAT UI)
+  # =========================================================================
+  kafka_ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    container_name: wms_kafka_ui
+    restart: always
+    environment:
+      KAFKA_CLUSTERS_0_NAME: wms-distributed-cluster
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      - kafka
     networks:
       - wms-distributed-net

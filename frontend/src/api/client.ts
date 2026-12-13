@@ -125,20 +125,24 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Interceptor bắt thông tin Node phản hồi
+// Interceptor bắt thông tin Node & Database phản hồi
 api.interceptors.response.use(
   (response) => {
     const nodeName = response.headers['x-node-name'] || response.headers['X-Node-Name'];
     const siteId = response.headers['x-site-id'] || response.headers['X-Site-Id'];
     const lbName = response.headers['x-load-balancer'] || response.headers['X-Load-Balancer'];
+    const dbNode = response.headers['x-db-node'] || response.headers['X-Db-Node'];
+    const dbRole = response.headers['x-db-role'] || response.headers['X-Db-Role'];
 
-    if (nodeName || lbName) {
+    if (nodeName || lbName || dbNode) {
       window.dispatchEvent(
         new CustomEvent('wms:node-info', {
           detail: {
             nodeName: nodeName || 'app-node',
             siteId: siteId || getActiveSite().id,
             lbName: lbName || `LB-Port-${getActiveSite().lbPort}`,
+            dbNode,
+            dbRole,
             timestamp: Date.now(),
           },
         })
@@ -148,12 +152,16 @@ api.interceptors.response.use(
   },
   (error) => {
     if (error.response?.headers) {
-      const nodeName = error.response.headers['x-node-name'];
-      if (nodeName) {
+      const nodeName = error.response.headers['x-node-name'] || error.response.headers['X-Node-Name'];
+      const dbNode = error.response.headers['x-db-node'] || error.response.headers['X-Db-Node'];
+      const dbRole = error.response.headers['x-db-role'] || error.response.headers['X-Db-Role'];
+      if (nodeName || dbNode) {
         window.dispatchEvent(
           new CustomEvent('wms:node-info', {
             detail: {
               nodeName,
+              dbNode,
+              dbRole,
               status: 'ERROR',
               timestamp: Date.now(),
             },

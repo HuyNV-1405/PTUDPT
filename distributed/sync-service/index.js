@@ -376,9 +376,9 @@ setInterval(() => {
 }, SYNC_INTERVAL_SEC * 1000);
 
 // =========================================================================
-// CHỐT SỔ & ĐỒNG BỘ HÓA ĐƠN CUỐI NGÀY (EOD KAFKA ORCHESTRATOR)
+// CHỐT SỔ & ĐỒNG BỘ HÓA ĐƠN CUỐI NGÀY (EOD KAFKA ORCHESTRATOR - 00:00 VN)
 // =========================================================================
-let lastAutoEodDate = null;
+let lastAutoEodNewDay = null;
 
 function getVnClockParts() {
   const now = new Date();
@@ -388,6 +388,8 @@ function getVnClockParts() {
     month: '2-digit',
     day: '2-digit',
   }).format(now);
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const yesterdayStr = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
   const timeParts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh',
     hour: '2-digit',
@@ -398,19 +400,22 @@ function getVnClockParts() {
     .split(':');
   return {
     dateStr,
-    hour: parseInt(timeParts[0], 10),
+    yesterdayStr,
+    hour: parseInt(timeParts[0], 10) % 24,
     minute: parseInt(timeParts[1], 10),
   };
 }
 
-async function triggerEodInvoicesSync(ngayBaoCao, nguonDongBo = 'AUTO_EOD') {
+async function triggerEodInvoicesSync(ngayBaoCao, nguonDongBo = 'AUTO_EOD', options = {}) {
+  const { catchUpOnly = false, autoCatchUp = false } = options;
   const targetDate = ngayBaoCao || getVnClockParts().dateStr;
   const headers = { 'x-sync-secret': SYNC_SECRET };
-  console.log(`\n🧾 [EOD-ORCHESTRATOR] Bắt đầu chốt & đẩy Kafka Hóa đơn cuối ngày ${targetDate} (${nguonDongBo})...`);
+  console.log(`\n🧾 [EOD-ORCHESTRATOR] Bắt đầu chốt & đẩy Kafka Hóa đơn ngày ${targetDate} (${nguonDongBo}, catchUpOnly=${catchUpOnly})...`);
 
+  const body = { ngayBaoCao: targetDate, nguonDongBo, catchUpOnly, autoCatchUp };
   const [hnResult, hcmResult] = await Promise.allSettled([
-    axios.post(`${HN_LB_URL}/api/sync/trigger-eod`, { ngayBaoCao: targetDate, nguonDongBo }, { headers, timeout: 8000 }),
-    axios.post(`${HCM_LB_URL}/api/sync/trigger-eod`, { ngayBaoCao: targetDate, nguonDongBo }, { headers, timeout: 8000 }),
+    axios.post(`${HN_LB_URL}/api/sync/trigger-eod`, body, { headers, timeout: 8000 }),
+    axios.post(`${HCM_LB_URL}/api/sync/trigger-eod`, body, { headers, timeout: 8000 }),
   ]);
 
   // Chờ ngắn để Kafka Consumer đẩy bản tin về Site Chính xong trước khi trả kết quả UI
@@ -424,14 +429,21 @@ async function triggerEodInvoicesSync(ngayBaoCao, nguonDongBo = 'AUTO_EOD') {
   };
 }
 
-// Tự động chốt sổ cuối ngày lúc 23:55 (giờ Việt Nam)
+// Tự động chốt & đẩy dữ liệu của ngày vừa kết thúc vào lúc 00:00 (giờ Việt Nam Asia/Ho_Chi_Minh)
 setInterval(() => {
-  const { dateStr, hour, minute } = getVnClockParts();
-  if (hour === 23 && minute >= 55 && lastAutoEodDate !== dateStr) {
-    lastAutoEodDate = dateStr;
-    void triggerEodInvoicesSync(dateStr, 'AUTO_EOD');
+  const { dateStr, yesterdayStr, hour, minute } = getVnClockParts();
+  if (hour === 0 && minute < 5 && lastAutoEodNewDay !== dateStr) {
+    lastAutoEodNewDay = dateStr;
+    console.log(`🕛 [AUTO-EOD 00:00 VN] Sang ngày mới ${dateStr} -> Tự động chốt & đẩy Hóa đơn ngày ${yesterdayStr} từ các Site con lên Site Chính!`);
+    void triggerEodInvoicesSync(yesterdayStr, 'AUTO_EOD', { autoCatchUp: true });
   }
-}, 60 * 1000);
+}, 30 * 1000);
+
+// Khi khởi động lại cụm dịch vụ, tự động đẩy bù các ngày quá khứ chưa đồng bộ (nếu máy tắt qua 00:00)
+setTimeout(() => {
+  const { yesterdayStr } = getVnClockParts();
+  void triggerEodInvoicesSync(yesterdayStr, 'AUTO_EOD', { catchUpOnly: true });
+}, 10 * 1000);
 
 // =========================================================================
 // API ENDPOINTS
@@ -449,7 +461,8 @@ app.get('/health', (req, res) => {
 app.get('/sync/status', (req, res) => {
   res.json({
     broker: KAFKA_BROKERS,
-    syncEngine: 'Apache Kafka (Topics: wms.inventory.events, wms.transfer.events, wms.sync.periodic)',
+    syncEngine: 'Apache Kafka (Topics: wms.inventory.events, wms.transfer.events, wms.sync.periodic, wms.invoice.eod)',
+    autoEodSchedule: '00:00 Asia/Ho_Chi_Minh (auto-push yesterday + past unsynced days)',
     latestSync: syncHistory[0] || null,
     totalSyncs: syncHistory.length,
     recentKafkaEventsCount: recentKafkaEvents.length,

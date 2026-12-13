@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import prisma from '../config/prisma';
+import prisma, { getActiveDbInfo } from '../config/prisma';
 import { getSystemMetrics } from '../middlewares/trace.middleware';
 import { OutboxService } from '../services/outbox.service';
 
@@ -67,6 +67,7 @@ router.get('/node-status', async (req: Request, res: Response) => {
         },
         database: {
           status: dbStatus,
+          activeDb: getActiveDbInfo(),
           warehouses: warehouseCount,
           inventoryRecords: inventoryRecordCount,
           fragmentation: siteId === 'SITE_HN' ? 'TON_KHO_HN (Kho miền Bắc)' : siteId === 'SITE_HCM' ? 'TON_KHO_HCM (Kho miền Nam)' : 'CENTRAL_CONSOLIDATED (Tổng hợp toàn quốc)'

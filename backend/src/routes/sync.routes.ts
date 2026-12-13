@@ -557,12 +557,17 @@ router.post('/trigger-eod', async (req: Request, res: Response) => {
     if (req.headers['x-sync-secret'] !== SYNC_SECRET) {
       return res.status(403).json({ success: false, message: 'Forbidden: Invalid sync secret' });
     }
-    const { ngayBaoCao, nguonDongBo } = req.body || {};
+    const { ngayBaoCao, nguonDongBo, catchUpOnly, autoCatchUp } = req.body || {};
+    if (catchUpOnly) {
+      const catchUpRes = await InvoiceService.syncPendingPastDaysEod();
+      return res.json({ success: true, data: catchUpRes });
+    }
     const result = await InvoiceService.closeAndSyncEodInvoices({
       ngayBaoCao,
       nguonDongBo: nguonDongBo || 'AUTO_EOD',
     });
-    return res.json({ success: true, data: result });
+    const extraPastDays = autoCatchUp ? await InvoiceService.syncPendingPastDaysEod() : null;
+    return res.json({ success: true, data: result, extraPastDays });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }

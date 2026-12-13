@@ -94,7 +94,7 @@ flowchart TD
 - `wms.inventory.events`: Đồng bộ biến động tồn kho và danh mục sản phẩm mới (kèm Nhà cung cấp).
 - `wms.transfer.events`: Theo dõi tiến trình SAGA liên kho.
 - `wms.sync.periodic`: Lưu vết chu kỳ đối soát 30 giây.
-- `wms.invoice.eod`: Chốt sổ & tổng hợp Hóa đơn (chỉ gồm phiếu Nhập/Xuất đã `APPROVED`) vào cuối ngày (`23:55` giờ Việt Nam hoặc bấm tay nút **`Chốt & Đồng bộ Hóa đơn ngay`**), hỗ trợ xuất CSV UTF-8 BOM cho Excel.
+- `wms.invoice.eod`: Chốt sổ & tổng hợp Hóa đơn (chỉ gồm phiếu Nhập/Xuất đã `APPROVED`) vào lúc `00:00` sang ngày mới (giờ Việt Nam, kèm đẩy bù ngày cũ chưa đồng bộ khi khởi động lại) hoặc bấm tay nút **`Chốt & Đồng bộ Hóa đơn ngay`**, hỗ trợ xuất CSV UTF-8 BOM cho Excel.
 
 ---
 

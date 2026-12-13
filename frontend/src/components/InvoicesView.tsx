@@ -45,9 +45,12 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onShowToast, canSync
   const [selectedInvoice, setSelectedInvoice] = useState<HoaDon | null>(null);
   const toastRef = useRef(onShowToast);
   toastRef.current = onShowToast;
+  const isFetchingRef = useRef(false);
 
-  const fetchInvoices = useCallback(async () => {
-    setLoading(true);
+  const fetchInvoices = useCallback(async (silent = false) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    if (!silent) setLoading(true);
     try {
       const res = await api.get('/invoices', {
         params: {
@@ -57,16 +60,37 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onShowToast, canSync
           search: search.trim() || undefined,
         },
       });
-      setData(res.data.data);
+      if (res.data?.data) {
+        setData(res.data.data);
+      }
     } catch (err: any) {
-      toastRef.current(err.response?.data?.message || 'Không thể tải dữ liệu hóa đơn', 'error');
+      if (!silent) {
+        toastRef.current(err.response?.data?.message || 'Không thể tải dữ liệu hóa đơn', 'error');
+      }
     } finally {
-      setLoading(false);
+      isFetchingRef.current = false;
+      if (!silent) setLoading(false);
     }
   }, [ngayHoaDon, loaiHoaDon, maKho, search]);
 
   useEffect(() => {
-    fetchInvoices();
+    fetchInvoices(false);
+  }, [fetchInvoices]);
+
+  useEffect(() => {
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchInvoices(true);
+      }
+    };
+    const intervalId = window.setInterval(refreshIfVisible, 3500);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
   }, [fetchInvoices]);
 
   useEffect(() => {
@@ -193,7 +217,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onShowToast, canSync
             <p className="text-xs text-slate-500 mt-1">
               {isCentral
                 ? 'Site chính nhận bản tổng hợp hóa đơn cuối ngày của từng kho (KHO-HN, KHO-HCM) thông qua Apache Kafka — không đồng bộ đơn lẻ gây nghẽn.'
-                : 'Tổng hợp đầy đủ các phiếu nhập kho & phiếu xuất kho đã được quản lý duyệt trong ngày và chốt đẩy lên Site chính cuối ngày qua Kafka.'}
+                : 'Tổng hợp đầy đủ các phiếu nhập kho & phiếu xuất kho đã được quản lý duyệt; tự động chốt đẩy lên Site chính lúc 00:00 (giờ Việt Nam) hoặc bấm chốt ngay qua Kafka.'}
             </p>
           </div>
         </div>
@@ -342,7 +366,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onShowToast, canSync
         </div>
 
         <button
-          onClick={fetchInvoices}
+          onClick={() => fetchInvoices(false)}
           className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
           title="Làm mới dữ liệu"
         >
