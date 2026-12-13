@@ -9,6 +9,7 @@
     "dev:hn": "vite --port 3001",
     "dev:hcm": "vite --port 3002",
     "build": "tsc && vite build",
+    "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },
   "dependencies": {

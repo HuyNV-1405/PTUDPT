@@ -8,6 +8,7 @@ distributed/sync-service/node_modules/
 .env
 .env.*
 !.env.example
+!.env.prod.example
 backend/.env
 backend/.env.*
 !backend/.env.example

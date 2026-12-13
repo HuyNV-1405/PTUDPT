@@ -97,15 +97,21 @@ export const isSiteLocked = (currentUser?: any): { locked: boolean; reason?: str
   return { locked: false };
 };
 
+const USE_SINGLE_NODE_PROXY = (import.meta as any).env?.VITE_SINGLE_NODE_PROXY === 'true';
+
+function resolveApiUrl(site: SiteConfig): string {
+  return USE_SINGLE_NODE_PROXY ? '/api' : site.url;
+}
+
 export const setActiveSite = (siteId: string) => {
   localStorage.setItem('wms_active_site_id', siteId);
   const found = SITES.find((s) => s.id === siteId) || SITES[0];
-  api.defaults.baseURL = found.url;
+  api.defaults.baseURL = resolveApiUrl(found);
   window.dispatchEvent(new CustomEvent('wms:site-changed', { detail: siteId }));
 };
 
 const api = axios.create({
-  baseURL: getActiveSite().url,
+  baseURL: resolveApiUrl(getActiveSite()),
   headers: {
     'Content-Type': 'application/json',
   },
@@ -115,7 +121,7 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const activeSite = getActiveSite();
   if (config.url && !config.url.startsWith('http')) {
-    config.baseURL = activeSite.url;
+    config.baseURL = resolveApiUrl(activeSite);
   }
 
   const token = localStorage.getItem('wms_token');

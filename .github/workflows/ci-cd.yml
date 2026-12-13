@@ -1,0 +1,224 @@
+name: CI/CD Pipeline (Build - Test - Scan - Push - Deploy)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+env:
+  REGISTRY: ghcr.io
+  # Lưu ý: GitHub Container Registry yêu cầu tên image viết thường hoàn toàn;
+  # các job build/scan/push bên dưới sẽ tự chuẩn hóa chữ thường bằng `tr '[:upper:]' '[:lower:]'`.
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/ptudpt
+
+jobs:
+  # ===========================================================================
+  # STAGE 1: BUILD (Kiểm tra biên dịch Backend & Frontend)
+  # ===========================================================================
+  build:
+    name: "1. Build Application"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            distributed/sync-service/package-lock.json
+
+      - name: Build Backend (Prisma Generate + TypeScript)
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npm run build
+
+      - name: Build Frontend (Vite Production Bundle)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Verify Sync Service dependencies & syntax
+        working-directory: distributed/sync-service
+        run: |
+          npm ci
+          node --check index.js
+
+  # ===========================================================================
+  # STAGE 2: TEST (Typecheck + Unit Tests)
+  # ===========================================================================
+  test:
+    name: "2. Test & Typecheck"
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Typecheck & Unit Test Backend
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npm run typecheck
+          npm test
+
+      - name: Typecheck Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+
+  # ===========================================================================
+  # STAGE 3: SECURITY SCAN (Quét lỗ hổng Docker Image bằng Trivy)
+  # ===========================================================================
+  scan:
+    name: "3. Security Scan (Trivy)"
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Normalize lowercase GHCR image prefix
+        run: |
+          IMAGE_PREFIX_LOWER=$(echo "${{ env.IMAGE_PREFIX }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_PREFIX_LOWER=${IMAGE_PREFIX_LOWER}" >> "$GITHUB_ENV"
+
+      - name: Build local Docker images for scanning
+        run: |
+          docker build -t "${{ env.IMAGE_PREFIX_LOWER }}-backend:scan" ./backend
+          docker build -t "${{ env.IMAGE_PREFIX_LOWER }}-frontend:scan" ./frontend
+          docker build -t "${{ env.IMAGE_PREFIX_LOWER }}-sync-service:scan" ./distributed/sync-service
+
+      - name: Scan Backend image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "${{ env.IMAGE_PREFIX_LOWER }}-backend:scan"
+          format: "table"
+          # Để exit-code: '0' giúp log vẫn hiện đủ bảng CVE khi demo dù base image có CVE chưa có bản vá.
+          # Đổi thành exit-code: '1' để bật strict mode (chặn pipeline ngay khi phát hiện CRITICAL/HIGH).
+          exit-code: "0"
+          severity: "CRITICAL,HIGH"
+
+      - name: Scan Frontend image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "${{ env.IMAGE_PREFIX_LOWER }}-frontend:scan"
+          format: "table"
+          # Đổi thành exit-code: '1' để bật strict mode.
+          exit-code: "0"
+          severity: "CRITICAL,HIGH"
+
+      - name: Scan Sync Service image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "${{ env.IMAGE_PREFIX_LOWER }}-sync-service:scan"
+          format: "table"
+          # Đổi thành exit-code: '1' để bật strict mode.
+          exit-code: "0"
+          severity: "CRITICAL,HIGH"
+
+  # ===========================================================================
+  # STAGE 4: PUSH IMAGE (Đẩy 3 Docker Image lên GHCR với tag :latest & :sha)
+  # ===========================================================================
+  push:
+    name: "4. Push Image (${{ matrix.service }})"
+    needs: scan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: ./backend
+            dockerfile: ./backend/Dockerfile
+          - service: frontend
+            context: ./frontend
+            dockerfile: ./frontend/Dockerfile
+          - service: sync-service
+            context: ./distributed/sync-service
+            dockerfile: ./distributed/sync-service/Dockerfile
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute lowercase GHCR image name
+        id: meta
+        run: |
+          IMAGE_NAME=$(echo "${{ env.IMAGE_PREFIX }}-${{ matrix.service }}" | tr '[:upper:]' '[:lower:]')
+          echo "image=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push Docker image to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ===========================================================================
+  # STAGE 5: DEPLOY (SSH vào VM kéo image mới từ GHCR và khởi động lại stack)
+  # ===========================================================================
+  # Ghi chú: Nếu chạy trên VM Ubuntu local dùng self-hosted runner thay cho SSH:
+  # đổi `runs-on: self-hosted` và bỏ `appleboy/ssh-action`, chạy trực tiếp:
+  #   echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+  #   docker compose -f docker-compose.prod.yml pull
+  #   docker compose -f docker-compose.prod.yml up -d --remove-orphans
+  deploy:
+    name: "5. Deploy to VM"
+    needs: push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy production stack on VM via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: |
+            set -e
+            APP_DIR="${VM_APP_DIR:-$HOME/ptudpt}"
+            cd "$APP_DIR"
+            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            docker compose -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            docker image prune -f

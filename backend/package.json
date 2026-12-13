@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "nodemon --watch src -e ts --exec ts-node src/server.ts",
     "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "start": "node dist/src/server.js",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
@@ -35,6 +37,7 @@
     "nodemon": "^3.1.7",
     "prisma": "^5.22.0",
     "ts-node": "^10.9.2",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^4.1.12"
   }
 }
