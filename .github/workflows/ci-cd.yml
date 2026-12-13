@@ -195,30 +195,31 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ===========================================================================
-  # STAGE 5: DEPLOY (SSH vào VM kéo image mới từ GHCR và khởi động lại stack)
+  # STAGE 5: DEPLOY (Chạy trực tiếp trên Ubuntu VirtualBox VM qua self-hosted runner)
   # ===========================================================================
-  # Ghi chú: Nếu chạy trên VM Ubuntu local dùng self-hosted runner thay cho SSH:
-  # đổi `runs-on: self-hosted` và bỏ `appleboy/ssh-action`, chạy trực tiếp:
-  #   echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-  #   docker compose -f docker-compose.prod.yml pull
-  #   docker compose -f docker-compose.prod.yml up -d --remove-orphans
   deploy:
-    name: "5. Deploy to VM"
+    name: "5. Deploy to VirtualBox VM"
     needs: push
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: read
     steps:
-      - name: Deploy production stack on VM via SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.VM_HOST }}
-          username: ${{ secrets.VM_USER }}
-          key: ${{ secrets.VM_SSH_KEY }}
-          script: |
-            set -e
-            APP_DIR="${VM_APP_DIR:-$HOME/ptudpt}"
-            cd "$APP_DIR"
-            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            docker image prune -f
+      - name: Checkout latest compose config
+        uses: actions/checkout@v4
+
+      - name: Deploy production stack on VirtualBox VM
+        run: |
+          set -e
+          APP_DIR="$HOME/ptudpt"
+          mkdir -p "$APP_DIR"
+          cp docker-compose.prod.yml "$APP_DIR/docker-compose.prod.yml"
+          if [ ! -f "$APP_DIR/.env" ]; then
+            cp .env.prod.example "$APP_DIR/.env"
+          fi
+          cd "$APP_DIR"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker compose -f docker-compose.prod.yml pull
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans
+          docker image prune -f
