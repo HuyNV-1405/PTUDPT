@@ -15,7 +15,11 @@ export interface NotificationItem {
 }
 
 export class NotificationService {
-  static async getNotificationsForUser(userId: string, role: Role): Promise<NotificationItem[]> {
+  static async getNotificationsForUser(
+    userId: string,
+    role: Role,
+    branchCode: string | null = null
+  ): Promise<NotificationItem[]> {
     const notifications: NotificationItem[] = [];
 
     const isAdminOrManager = role === Role.ADMIN || role === Role.QUAN_LY_KHO;
@@ -89,7 +93,10 @@ export class NotificationService {
     // 3. Nếu là Admin hoặc Quản lý kho, hiển thị các phiếu PENDING mới cần duyệt
     if (isAdminOrManager) {
       const pendingDispatches = await prisma.phieuXuatKho.findMany({
-        where: { trangThai: TrangThaiPhieu.PENDING },
+        where: {
+          trangThai: TrangThaiPhieu.PENDING,
+          ...(branchCode ? { kho: { maKho: branchCode } } : {}),
+        },
         include: {
           nguoiLap: { select: { hoTen: true } },
           khachHang: { select: { tenKH: true } },
@@ -114,7 +121,10 @@ export class NotificationService {
       }
 
       const pendingReceipts = await prisma.phieuNhapKho.findMany({
-        where: { trangThai: TrangThaiPhieu.PENDING },
+        where: {
+          trangThai: TrangThaiPhieu.PENDING,
+          ...(branchCode ? { kho: { maKho: branchCode } } : {}),
+        },
         include: {
           nguoiLap: { select: { hoTen: true } },
           nhaCungCap: { select: { tenNCC: true } },

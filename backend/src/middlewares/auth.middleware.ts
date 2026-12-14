@@ -10,6 +10,7 @@ export interface AuthenticatedUser {
   username: string;
   hoTen: string;
   role: Role;
+  maChiNhanh?: string | null;
 }
 
 declare global {
@@ -35,7 +36,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     const decoded = jwt.verify(token, JWT_SECRET) as AuthenticatedUser;
     const localUser = await prisma.user.findUnique({
       where: { username: decoded.username },
-      select: { id: true, maNV: true, username: true, hoTen: true, role: true },
+      select: { id: true, maNV: true, username: true, hoTen: true, role: true, maChiNhanh: true },
     });
     req.user = localUser ?? decoded;
     next();

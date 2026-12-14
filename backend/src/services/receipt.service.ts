@@ -3,6 +3,7 @@ import { TrangThaiPhieu } from '@prisma/client';
 import { generateReceiptCode } from '../utils/code-generator.util';
 import { enqueueStockOutbox, triggerOutboxFlush, updateSlotOccupancyStatus, syncStockAlertForWarehouse } from '../utils/sync.util';
 import { InvoiceService } from './invoice.service';
+import { assertWarehouseOwnership, resolveScopedKhoId } from '../utils/branch-scope.util';
 
 export interface CreateReceiptItemDto {
   hangHoaId: string;
@@ -24,9 +25,10 @@ export interface CreateReceiptDto {
 }
 
 export class ReceiptService {
-  static async getAllReceipts(query: { khoId?: string; trangThai?: TrangThaiPhieu }) {
+  static async getAllReceipts(query: { khoId?: string; trangThai?: TrangThaiPhieu; branchCode?: string | null }) {
     const where: any = {};
-    if (query.khoId) where.khoId = query.khoId;
+    const scopedKhoId = await resolveScopedKhoId(query.branchCode ?? null, query.khoId);
+    if (scopedKhoId) where.khoId = scopedKhoId;
     if (query.trangThai) where.trangThai = query.trangThai;
 
     return prisma.phieuNhapKho.findMany({
@@ -47,7 +49,7 @@ export class ReceiptService {
     });
   }
 
-  static async getReceiptById(id: string) {
+  static async getReceiptById(id: string, branchCode?: string | null) {
     const receipt = await prisma.phieuNhapKho.findUnique({
       where: { id },
       include: {
@@ -67,11 +69,13 @@ export class ReceiptService {
     if (!receipt) {
       throw new Error('Không tìm thấy phiếu nhập kho');
     }
+    await assertWarehouseOwnership(branchCode ?? null, receipt.khoId);
     return receipt;
   }
 
   // 1. Tạo phiếu nhập kho (Mặc định ở trạng thái PENDING)
-  static async createReceipt(data: CreateReceiptDto, userId: string) {
+  static async createReceipt(data: CreateReceiptDto, userId: string, branchCode?: string | null) {
+    await assertWarehouseOwnership(branchCode ?? null, data.khoId);
     if (!data.items || data.items.length === 0) {
       throw new Error('Phiếu nhập kho phải có ít nhất 1 mặt hàng chi tiết');
     }
@@ -161,7 +165,7 @@ export class ReceiptService {
 
   // 2. PHÊ DUYỆT PHIẾU NHẬP (BẮT BUỘC DÙNG DATABASE TRANSACTION)
   // Logic: Chuyển trạng thái sang APPROVED -> Tự động ghi sổ nhập kho (CỘNG TỒN KHO)
-  static async approveReceipt(id: string, userId: string, ipAddress?: string) {
+  static async approveReceipt(id: string, userId: string, ipAddress?: string, branchCode?: string | null) {
     const receipt = await prisma.phieuNhapKho.findUnique({
       where: { id },
       include: {
@@ -177,6 +181,7 @@ export class ReceiptService {
     if (!receipt) {
       throw new Error('Không tìm thấy phiếu nhập kho');
     }
+    await assertWarehouseOwnership(branchCode ?? null, receipt.khoId);
 
     if (receipt.trangThai !== TrangThaiPhieu.PENDING) {
       throw new Error(`Phiếu nhập ${receipt.maPN} không ở trạng thái Chờ duyệt (Trạng thái hiện tại: ${receipt.trangThai})`);
@@ -285,9 +290,10 @@ export class ReceiptService {
   }
 
   // 3. Từ chối duyệt phiếu nhập
-  static async rejectReceipt(id: string, userId: string, lyDo?: string) {
+  static async rejectReceipt(id: string, userId: string, lyDo?: string, branchCode?: string | null) {
     const receipt = await prisma.phieuNhapKho.findUnique({ where: { id } });
     if (!receipt) throw new Error('Không tìm thấy phiếu nhập kho');
+    await assertWarehouseOwnership(branchCode ?? null, receipt.khoId);
     if (receipt.trangThai !== TrangThaiPhieu.PENDING) {
       throw new Error('Chỉ có thể từ chối phiếu đang ở trạng thái Chờ duyệt');
     }

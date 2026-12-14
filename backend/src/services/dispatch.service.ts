@@ -3,6 +3,7 @@ import { TrangThaiPhieu } from '@prisma/client';
 import { generateDispatchCode } from '../utils/code-generator.util';
 import { enqueueStockOutbox, triggerOutboxFlush, updateSlotOccupancyStatus, syncStockAlertForWarehouse } from '../utils/sync.util';
 import { InvoiceService } from './invoice.service';
+import { assertWarehouseOwnership, resolveScopedKhoId } from '../utils/branch-scope.util';
 
 export interface CreateDispatchItemDto {
   hangHoaId: string;
@@ -24,9 +25,10 @@ export interface CreateDispatchDto {
 }
 
 export class DispatchService {
-  static async getAllDispatches(query: { khoId?: string; trangThai?: TrangThaiPhieu }) {
+  static async getAllDispatches(query: { khoId?: string; trangThai?: TrangThaiPhieu; branchCode?: string | null }) {
     const where: any = {};
-    if (query.khoId) where.khoId = query.khoId;
+    const scopedKhoId = await resolveScopedKhoId(query.branchCode ?? null, query.khoId);
+    if (scopedKhoId) where.khoId = scopedKhoId;
     if (query.trangThai) where.trangThai = query.trangThai;
 
     return prisma.phieuXuatKho.findMany({
@@ -47,7 +49,7 @@ export class DispatchService {
     });
   }
 
-  static async getDispatchById(id: string) {
+  static async getDispatchById(id: string, branchCode?: string | null) {
     const dispatch = await prisma.phieuXuatKho.findUnique({
       where: { id },
       include: {
@@ -67,11 +69,13 @@ export class DispatchService {
     if (!dispatch) {
       throw new Error('Không tìm thấy phiếu xuất kho');
     }
+    await assertWarehouseOwnership(branchCode ?? null, dispatch.khoId);
     return dispatch;
   }
 
   // 1. Kiểm tra tồn kho trước khi lập phiếu xuất
-  static async checkInventoryAvailability(khoId: string, items: { hangHoaId: string; viTriId: string; soLuong: number }[]) {
+  static async checkInventoryAvailability(khoId: string, items: { hangHoaId: string; viTriId: string; soLuong: number }[], branchCode?: string | null) {
+    await assertWarehouseOwnership(branchCode ?? null, khoId);
     const results = [];
     let allAvailable = true;
 
@@ -114,7 +118,8 @@ export class DispatchService {
   }
 
   // 2. Tạo phiếu xuất kho (Mặc định ở trạng thái PENDING)
-  static async createDispatch(data: CreateDispatchDto, userId: string) {
+  static async createDispatch(data: CreateDispatchDto, userId: string, branchCode?: string | null) {
+    await assertWarehouseOwnership(branchCode ?? null, data.khoId);
     if (!data.items || data.items.length === 0) {
       throw new Error('Phiếu xuất kho phải có ít nhất 1 mặt hàng chi tiết');
     }
@@ -249,7 +254,7 @@ export class DispatchService {
 
   // 3. PHÊ DUYỆT PHIẾU XUẤT (BẮT BUỘC DÙNG DATABASE TRANSACTION)
   // Logic: Kiểm tra tồn -> Chuyển trạng thái sang APPROVED -> Tự động Ghi sổ xuất kho (TRỪ TỒN KHO)
-  static async approveDispatch(id: string, userId: string, ipAddress?: string) {
+  static async approveDispatch(id: string, userId: string, ipAddress?: string, branchCode?: string | null) {
     const dispatch = await prisma.phieuXuatKho.findUnique({
       where: { id },
       include: {
@@ -265,6 +270,7 @@ export class DispatchService {
     if (!dispatch) {
       throw new Error('Không tìm thấy phiếu xuất kho');
     }
+    await assertWarehouseOwnership(branchCode ?? null, dispatch.khoId);
 
     if (dispatch.trangThai !== TrangThaiPhieu.PENDING) {
       throw new Error(`Phiếu xuất ${dispatch.maPX} không ở trạng thái Chờ duyệt (Trạng thái hiện tại: ${dispatch.trangThai})`);
@@ -354,13 +360,14 @@ export class DispatchService {
   }
 
   // 4. Từ chối hoặc hủy phiếu xuất (Giải phóng tạm giữ)
-  static async rejectDispatch(id: string, userId: string, lyDo?: string) {
+  static async rejectDispatch(id: string, userId: string, lyDo?: string, branchCode?: string | null) {
     const dispatch = await prisma.phieuXuatKho.findUnique({
       where: { id },
       include: { chiTiet: true },
     });
 
     if (!dispatch) throw new Error('Không tìm thấy phiếu xuất kho');
+    await assertWarehouseOwnership(branchCode ?? null, dispatch.khoId);
     if (dispatch.trangThai !== TrangThaiPhieu.PENDING) {
       throw new Error('Chỉ có thể từ chối phiếu đang ở trạng thái Chờ duyệt');
     }

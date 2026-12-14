@@ -2,6 +2,7 @@ import prisma from '../config/prisma';
 import { TrangThaiPhieu, LoaiChuyenKho, SagaStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { generateTransferCode } from '../utils/code-generator.util';
+import { resolveScopedKhoId, assertWarehouseOwnership } from '../utils/branch-scope.util';
 import { enqueueStockOutbox, triggerOutboxFlush, updateSlotOccupancyStatus, syncStockAlertForWarehouse } from '../utils/sync.util';
 
 export interface CreateTransferItemDto {
@@ -21,10 +22,22 @@ export interface CreateTransferDto {
 }
 
 export class TransferService {
-  static async getAllTransfers(query: { khoNguonId?: string; khoDichId?: string; trangThai?: TrangThaiPhieu }) {
+  static async getAllTransfers(query: {
+    khoNguonId?: string;
+    khoDichId?: string;
+    trangThai?: TrangThaiPhieu;
+    branchCode?: string | null;
+  }) {
     const where: any = {};
-    if (query.khoNguonId) where.khoNguonId = query.khoNguonId;
-    if (query.khoDichId) where.khoDichId = query.khoDichId;
+    if (query.branchCode) {
+      const scopedNguonId = await resolveScopedKhoId(query.branchCode, query.khoNguonId);
+      const scopedDichId = await resolveScopedKhoId(query.branchCode, query.khoDichId);
+      where.khoNguonId = scopedNguonId;
+      where.khoDichId = scopedDichId;
+    } else {
+      if (query.khoNguonId) where.khoNguonId = query.khoNguonId;
+      if (query.khoDichId) where.khoDichId = query.khoDichId;
+    }
     if (query.trangThai) where.trangThai = query.trangThai;
 
     return prisma.phieuChuyenKho.findMany({
@@ -46,7 +59,7 @@ export class TransferService {
     });
   }
 
-  static async getTransferById(id: string) {
+  static async getTransferById(id: string, branchCode: string | null = null) {
     const transfer = await prisma.phieuChuyenKho.findUnique({
       where: { id },
       include: {
@@ -65,13 +78,17 @@ export class TransferService {
     });
 
     if (!transfer) throw new Error('Không tìm thấy phiếu chuyển kho');
+    await assertWarehouseOwnership(branchCode, transfer.khoNguonId);
+    await assertWarehouseOwnership(branchCode, transfer.khoDichId);
     return transfer;
   }
 
-  static async createTransfer(data: CreateTransferDto, userId: string) {
+  static async createTransfer(data: CreateTransferDto, userId: string, branchCode: string | null = null) {
     if (!data.items || data.items.length === 0) {
       throw new Error('Phiếu chuyển kho phải có ít nhất 1 mặt hàng chi tiết');
     }
+    await assertWarehouseOwnership(branchCode, data.khoNguonId);
+    await assertWarehouseOwnership(branchCode, data.khoDichId);
 
     const maPC = await generateTransferCode();
     const loaiChuyen = data.khoNguonId === data.khoDichId ? LoaiChuyenKho.NOI_BO_KHO : (data.loaiChuyen || LoaiChuyenKho.LIEN_KHO);
@@ -112,7 +129,7 @@ export class TransferService {
   }
 
   // PHÊ DUYỆT CHUYỂN KHO (DATABASE TRANSACTION: TRỪ NGUỒN, CỘNG ĐÍCH)
-  static async approveTransfer(id: string, userId: string, ipAddress?: string) {
+  static async approveTransfer(id: string, userId: string, ipAddress?: string, branchCode: string | null = null) {
     const transfer = await prisma.phieuChuyenKho.findUnique({
       where: { id },
       include: {
@@ -127,6 +144,8 @@ export class TransferService {
     });
 
     if (!transfer) throw new Error('Không tìm thấy phiếu chuyển kho');
+    await assertWarehouseOwnership(branchCode, transfer.khoNguonId);
+    await assertWarehouseOwnership(branchCode, transfer.khoDichId);
     if (transfer.trangThai !== TrangThaiPhieu.PENDING) {
       throw new Error(`Phiếu chuyển ${transfer.maPC} không ở trạng thái Chờ duyệt`);
     }
@@ -269,9 +288,11 @@ export class TransferService {
   }
 
   // TỪ CHỐI DUYỆT PHIẾU CHUYỂN
-  static async rejectTransfer(id: string, userId: string, lyDo?: string) {
+  static async rejectTransfer(id: string, userId: string, lyDo?: string, branchCode: string | null = null) {
     const transfer = await prisma.phieuChuyenKho.findUnique({ where: { id } });
     if (!transfer) throw new Error('Không tìm thấy phiếu chuyển kho');
+    await assertWarehouseOwnership(branchCode, transfer.khoNguonId);
+    await assertWarehouseOwnership(branchCode, transfer.khoDichId);
     if (transfer.trangThai !== TrangThaiPhieu.PENDING) {
       throw new Error('Chỉ có thể từ chối phiếu đang ở trạng thái Chờ duyệt');
     }
@@ -300,12 +321,16 @@ export class TransferService {
   }
 
   // CHỈNH SỬA PHIẾU CHUYỂN KHI ĐANG PENDING
-  static async updateTransfer(id: string, data: CreateTransferDto, userId: string) {
+  static async updateTransfer(id: string, data: CreateTransferDto, userId: string, branchCode: string | null = null) {
     const transfer = await prisma.phieuChuyenKho.findUnique({
       where: { id },
       include: { chiTiet: true },
     });
     if (!transfer) throw new Error('Không tìm thấy phiếu chuyển kho');
+    await assertWarehouseOwnership(branchCode, transfer.khoNguonId);
+    await assertWarehouseOwnership(branchCode, transfer.khoDichId);
+    await assertWarehouseOwnership(branchCode, data.khoNguonId);
+    await assertWarehouseOwnership(branchCode, data.khoDichId);
     if (transfer.trangThai !== TrangThaiPhieu.PENDING) {
       throw new Error('Chỉ có thể chỉnh sửa phiếu đang ở trạng thái Chờ duyệt');
     }

@@ -2,12 +2,20 @@ import prisma from '../config/prisma';
 import { TrangThaiCanhBao, TrangThaiPhieu, TrangThaiViTri, LoaiCanhBao } from '@prisma/client';
 
 import { enqueueStockOutbox, triggerOutboxFlush, syncStockAlertForWarehouse } from '../utils/sync.util';
+import { assertWarehouseOwnership, resolveScopedKhoId } from '../utils/branch-scope.util';
 
 export class InventoryService {
   // 1. Tra cứu tồn kho chi tiết (theo Kho, Sản phẩm, Vị trí)
-  static async getInventory(query: { khoId?: string; hangHoaId?: string; viTriId?: string; search?: string }) {
+  static async getInventory(query: {
+    khoId?: string;
+    hangHoaId?: string;
+    viTriId?: string;
+    search?: string;
+    branchCode?: string | null;
+  }) {
     const where: any = {};
-    if (query.khoId) where.khoId = query.khoId;
+    const scopedKhoId = await resolveScopedKhoId(query.branchCode ?? null, query.khoId);
+    if (scopedKhoId) where.khoId = scopedKhoId;
     if (query.hangHoaId) where.hangHoaId = query.hangHoaId;
     if (query.viTriId) where.viTriId = query.viTriId;
 
@@ -35,15 +43,24 @@ export class InventoryService {
   }
 
   // 2. Thống kê tổng quan Dashboard nhà quản lý (Mục tiêu 6 trong Báo cáo)
-  static async getDashboardStats() {
+  static async getDashboardStats(branchCode: string | null = null) {
+    const scopedKhoId = await resolveScopedKhoId(branchCode);
+    const warehouseWhere = scopedKhoId ? { khoId: scopedKhoId } : {};
+
     // a. Tổng số mặt hàng
     const totalProducts = await prisma.hangHoa.count({ where: { trangThai: true } });
 
     // b. Tổng số kho
-    const totalWarehouses = await prisma.kho.count({ where: { trangThai: true } });
+    const totalWarehouses = await prisma.kho.count({
+      where: {
+        trangThai: true,
+        ...(branchCode ? { maKho: branchCode } : {}),
+      },
+    });
 
     // c. Tổng số lượng và giá trị tồn kho
     const allStock = await prisma.tonKho.findMany({
+      where: warehouseWhere,
       include: { hangHoa: true },
     });
 
@@ -52,7 +69,7 @@ export class InventoryService {
 
     // d. Cảnh báo tồn kho đang mở
     const pendingAlerts = await prisma.canhBaoTonKho.findMany({
-      where: { trangThai: TrangThaiCanhBao.CHUA_XU_LY },
+      where: { trangThai: TrangThaiCanhBao.CHUA_XU_LY, ...warehouseWhere },
       include: {
         kho: true,
         hangHoa: true,
@@ -62,20 +79,22 @@ export class InventoryService {
 
     // e. Số phiếu nhập / xuất đang chờ duyệt
     const pendingReceipts = await prisma.phieuNhapKho.count({
-      where: { trangThai: TrangThaiPhieu.PENDING },
+      where: { trangThai: TrangThaiPhieu.PENDING, ...warehouseWhere },
     });
     const pendingDispatches = await prisma.phieuXuatKho.count({
-      where: { trangThai: TrangThaiPhieu.PENDING },
+      where: { trangThai: TrangThaiPhieu.PENDING, ...warehouseWhere },
     });
 
     // f. Giao dịch gần nhất
     const recentReceipts = await prisma.phieuNhapKho.findMany({
+      where: warehouseWhere,
       take: 5,
       orderBy: { ngayTao: 'desc' },
       include: { nhaCungCap: true, kho: true },
     });
 
     const recentDispatches = await prisma.phieuXuatKho.findMany({
+      where: warehouseWhere,
       take: 5,
       orderBy: { ngayTao: 'desc' },
       include: { khachHang: true, kho: true },
@@ -100,9 +119,10 @@ export class InventoryService {
   }
 
   // 3. Quản lý cảnh báo tồn kho
-  static async getAlerts(khoId?: string) {
+  static async getAlerts(khoId?: string, branchCode: string | null = null) {
     const where: any = {};
-    if (khoId) where.khoId = khoId;
+    const scopedKhoId = await resolveScopedKhoId(branchCode, khoId);
+    if (scopedKhoId) where.khoId = scopedKhoId;
 
     return prisma.canhBaoTonKho.findMany({
       where,
@@ -116,7 +136,11 @@ export class InventoryService {
     });
   }
 
-  static async resolveAlert(id: string) {
+  static async resolveAlert(id: string, branchCode: string | null = null) {
+    const existing = await prisma.canhBaoTonKho.findUnique({ where: { id }, select: { khoId: true } });
+    if (!existing) throw new Error('Không tìm thấy cảnh báo tồn kho');
+    await assertWarehouseOwnership(branchCode, existing.khoId);
+
     return prisma.canhBaoTonKho.update({
       where: { id },
       data: {
@@ -127,8 +151,9 @@ export class InventoryService {
   }
 
   // 4. Lịch sử thao tác hệ thống (Audit Logs)
-  static async getAuditLogs(limit = 50) {
+  static async getAuditLogs(limit = 50, branchCode: string | null = null) {
     return prisma.lichSuThaoTac.findMany({
+      where: branchCode ? { nguoiDung: { maChiNhanh: branchCode } } : undefined,
       take: limit,
       include: {
         nguoiDung: {
@@ -150,7 +175,8 @@ export class InventoryService {
       dieuChinhTongTon?: boolean;
     },
     userId: string,
-    ipAddress?: string
+    ipAddress?: string,
+    branchCode: string | null = null
   ) {
     if (data.soLuongMoi < 0) {
       throw new Error('Số lượng tồn kho mới không thể âm');
@@ -163,12 +189,13 @@ export class InventoryService {
     if (!hangHoa) throw new Error('Không tìm thấy thông tin hàng hóa');
 
     // Xác định vị trí ô lưu trữ và kho tương ứng (tránh lệch khoId khi chọn ô ở kho khác)
-    let khoId = data.khoId;
+    let khoId = await resolveScopedKhoId(branchCode, data.khoId);
     let viTriId = data.viTriId;
 
     if (viTriId) {
       const selectedSlot = await prisma.viTriLuuTru.findUnique({ where: { id: viTriId } });
       if (!selectedSlot) throw new Error('Vị trí lưu trữ không hợp lệ');
+      await assertWarehouseOwnership(branchCode, selectedSlot.khoId);
       if (!khoId) {
         khoId = selectedSlot.khoId;
       } else if (selectedSlot.khoId !== khoId) {

@@ -2,7 +2,12 @@ import prisma from '../config/prisma';
 import { enqueueProductOutbox, triggerOutboxFlush } from '../utils/sync.util';
 
 export class ProductService {
-  static async getAllProducts(query: { search?: string; loaiHangId?: string; nhaCungCapId?: string }) {
+  static async getAllProducts(query: {
+    search?: string;
+    loaiHangId?: string;
+    nhaCungCapId?: string;
+    branchCode?: string | null;
+  }) {
     const where: any = { trangThai: true };
 
     if (query.search) {
@@ -26,6 +31,7 @@ export class ProductService {
         loaiHang: true,
         nhaCungCap: true,
         tonKho: {
+          where: query.branchCode ? { kho: { maKho: query.branchCode } } : undefined,
           include: {
             kho: true,
             viTri: true,
@@ -55,13 +61,14 @@ export class ProductService {
     });
   }
 
-  static async getProductById(id: string) {
+  static async getProductById(id: string, branchCode: string | null = null) {
     const product = await prisma.hangHoa.findUnique({
       where: { id },
       include: {
         loaiHang: true,
         nhaCungCap: true,
         tonKho: {
+          where: branchCode ? { kho: { maKho: branchCode } } : undefined,
           include: {
             kho: true,
             viTri: true,

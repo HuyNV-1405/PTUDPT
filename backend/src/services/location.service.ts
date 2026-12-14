@@ -1,10 +1,14 @@
 import prisma from '../config/prisma';
 import { TrangThaiViTri } from '@prisma/client';
+import { assertWarehouseOwnership, resolveScopedKhoId } from '../utils/branch-scope.util';
 
 export class LocationService {
-  static async getAllWarehouses() {
+  static async getAllWarehouses(branchCode: string | null = null) {
     return prisma.kho.findMany({
-      where: { trangThai: true },
+      where: {
+        trangThai: true,
+        ...(branchCode ? { maKho: branchCode } : {}),
+      },
       include: {
         nguoiQuanLy: { select: { id: true, maNV: true, hoTen: true } },
         khuVuc: {
@@ -23,9 +27,15 @@ export class LocationService {
     });
   }
 
-  static async getLocations(query: { khoId?: string; khuVucId?: string; trangThai?: TrangThaiViTri }) {
+  static async getLocations(query: {
+    khoId?: string;
+    khuVucId?: string;
+    trangThai?: TrangThaiViTri;
+    branchCode?: string | null;
+  }) {
     const where: any = {};
-    if (query.khoId) where.khoId = query.khoId;
+    const scopedKhoId = await resolveScopedKhoId(query.branchCode ?? null, query.khoId);
+    if (scopedKhoId) where.khoId = scopedKhoId;
     if (query.khuVucId) where.khuVucId = query.khuVucId;
     if (query.trangThai) where.trangThai = query.trangThai;
 
@@ -56,15 +66,19 @@ export class LocationService {
     });
   }
 
-  static async createLocation(data: {
-    khoId: string;
-    khuVucId: string;
-    ke: string;
-    tang: string;
-    o: string;
-    sucChua?: number;
-    moTa?: string;
-  }) {
+  static async createLocation(
+    data: {
+      khoId: string;
+      khuVucId: string;
+      ke: string;
+      tang: string;
+      o: string;
+      sucChua?: number;
+      moTa?: string;
+    },
+    branchCode: string | null = null
+  ) {
+    await assertWarehouseOwnership(branchCode, data.khoId);
     const kho = await prisma.kho.findUnique({ where: { id: data.khoId } });
     const khuVuc = await prisma.khuVuc.findUnique({ where: { id: data.khuVucId } });
     if (!kho || !khuVuc) throw new Error('Kho hoặc Khu vực không hợp lệ');
@@ -93,7 +107,10 @@ export class LocationService {
     });
   }
 
-  static async updateLocationStatus(id: string, trangThai: TrangThaiViTri) {
+  static async updateLocationStatus(id: string, trangThai: TrangThaiViTri, branchCode: string | null = null) {
+    const location = await prisma.viTriLuuTru.findUnique({ where: { id }, select: { khoId: true } });
+    if (!location) throw new Error('Không tìm thấy vị trí lưu trữ');
+    await assertWarehouseOwnership(branchCode, location.khoId);
     return prisma.viTriLuuTru.update({
       where: { id },
       data: { trangThai },

@@ -10,6 +10,9 @@ async function main() {
   // 1. DỌN DẸP DỮ LIỆU CŨ (Clean up tables theo đúng thứ tự FK)
   // ========================================================
   console.log('🧹 Đang làm sạch dữ liệu cũ...');
+  await prisma.hoaDon.deleteMany();
+  await prisma.baoCaoHoaDonNgay.deleteMany();
+  await prisma.suKienDongBo.deleteMany();
   await prisma.lichSuThaoTac.deleteMany();
   await prisma.canhBaoTonKho.deleteMany();
   await prisma.chiTietKiemKe.deleteMany();
@@ -45,11 +48,12 @@ async function main() {
       email: 'admin@wms.com',
       sdt: '0901234567',
       role: Role.ADMIN,
+      maChiNhanh: 'CENTRAL',
       trangThai: UserStatus.ACTIVE,
     },
   });
 
-  const manager = await prisma.user.create({
+  const managerHN = await prisma.user.create({
     data: {
       maNV: 'KHOHN01',
       username: 'kho_hn',
@@ -63,7 +67,7 @@ async function main() {
     },
   });
 
-  await prisma.user.create({
+  const managerHCM = await prisma.user.create({
     data: {
       maNV: 'KHOHCM01',
       username: 'kho_hcm',
@@ -287,360 +291,329 @@ async function main() {
   });
 
   // ========================================================
-  // 6. SƠ ĐỒ KHO & VỊ TRÍ LƯU TRỮ (HỆ THỐNG 1 KHO DUY NHẤT THEO ERD)
-  // Sơ đồ: Kho -> Khu vực -> Kệ -> Tầng -> Ô
+  // 6-9. SƠ ĐỒ 2 KHO CHI NHÁNH ĐỘC LẬP (KHO-HN & KHO-HCM)
   // ========================================================
-  console.log('🗺️ Đang thiết lập 1 kho duy nhất và hệ thống vị trí (Khu vực, Kệ, Tầng, Ô)...');
+  console.log('🗺️ Đang thiết lập 2 kho chi nhánh (KHO-HN, KHO-HCM), tồn kho và giao dịch tách biệt...');
 
-  // Kho Tổng Trung Tâm (Kho duy nhất của hệ thống)
-  const khoTong = await prisma.kho.create({
-    data: {
-      maKho: 'KHO-TONG',
-      tenKho: 'Kho Tổng Trung Tâm',
+  const branches = [
+    {
+      maKho: 'KHO-HN',
+      prefix: 'HN',
+      tenKho: 'Kho Miền Bắc - Chi nhánh Hà Nội',
       diaChi: 'Lô CN5, Cụm Công nghiệp Ngọc Hồi, Thanh Trì, Hà Nội',
-      nguoiQuanLyId: manager.id,
+      manager: managerHN,
+      s24Qty: 45,
+      monitorQty: 60,
+      noiComQty: 85,
+      quatQty: 4,
+      suaQty: 150,
+      omoQty: 110,
+      pendingImportQty: 30,
+      pendingExportQty: 10,
+      transferQty: 5,
     },
-  });
-
-  // Các khu vực trong kho duy nhất:
-  const kvElectronics = await prisma.khuVuc.create({
-    data: {
-      maKhuVuc: 'KV-A',
-      tenKhuVuc: 'Khu A - Thiết Bị Điện Tử & Giá Trị Cao',
-      khoId: khoTong.id,
-      moTa: 'Phòng kín, có camera giám sát và kiểm soát độ ẩm',
+    {
+      maKho: 'KHO-HCM',
+      prefix: 'HCM',
+      tenKho: 'Kho Miền Nam - Chi nhánh TP.HCM',
+      diaChi: 'Lô I-3b, Khu Công Nghệ Cao, TP. Thủ Đức, TP. Hồ Chí Minh',
+      manager: managerHCM,
+      s24Qty: 35,
+      monitorQty: 50,
+      noiComQty: 70,
+      quatQty: 6,
+      suaQty: 120,
+      omoQty: 95,
+      pendingImportQty: 25,
+      pendingExportQty: 8,
+      transferQty: 4,
     },
-  });
+  ];
 
-  const kvGiadung = await prisma.khuVuc.create({
-    data: {
-      maKhuVuc: 'KV-B',
-      tenKhuVuc: 'Khu B - Hàng Điện Gia Dụng & Cồng Kềnh',
-      khoId: khoTong.id,
-      moTa: 'Khu kệ cao tầng, có lối xe nâng di chuyển chuyên dụng',
-    },
-  });
-
-  const kvTieuDung = await prisma.khuVuc.create({
-    data: {
-      maKhuVuc: 'KV-C',
-      tenKhuVuc: 'Khu C - Hàng Tiêu Dùng & Thực Phẩm Khô',
-      khoId: khoTong.id,
-      moTa: 'Khu bảo quản tiêu chuẩn thoáng mát, pallet sàn',
-    },
-  });
-
-  // Các ô lưu trữ trong kho:
-  // Khu A:
-  const viTriKVA_K1_T1_O1 = await prisma.viTriLuuTru.create({
-    data: {
-      maViTri: 'KHO-KVA-K1-T1-O1',
-      khoId: khoTong.id,
-      khuVucId: kvElectronics.id,
-      ke: 'K1',
-      tang: 'T1',
-      o: 'O1',
-      sucChua: 10000,
-      trangThai: TrangThaiViTri.PARTIAL,
-      moTa: 'Kệ 1, Tầng 1, Ô 1 - Chuyên chứa điện thoại smartphone',
-    },
-  });
-
-  const viTriKVA_K1_T1_O2 = await prisma.viTriLuuTru.create({
-    data: {
-      maViTri: 'KHO-KVA-K1-T1-O2',
-      khoId: khoTong.id,
-      khuVucId: kvElectronics.id,
-      ke: 'K1',
-      tang: 'T1',
-      o: 'O2',
-      sucChua: 10000,
-      trangThai: TrangThaiViTri.EMPTY,
-      moTa: 'Kệ 1, Tầng 1, Ô 2 - Ô trống dự phòng nhận hàng chuyển vị trí',
-    },
-  });
-
-  const viTriKVA_K1_T2_O1 = await prisma.viTriLuuTru.create({
-    data: {
-      maViTri: 'KHO-KVA-K1-T2-O1',
-      khoId: khoTong.id,
-      khuVucId: kvElectronics.id,
-      ke: 'K1',
-      tang: 'T2',
-      o: 'O1',
-      sucChua: 10000,
-      trangThai: TrangThaiViTri.PARTIAL,
-      moTa: 'Kệ 1, Tầng 2, Ô 1 - Chứa màn hình hiển thị',
-    },
-  });
-
-  // Khu B:
-  const viTriKVB_K1_T1_O1 = await prisma.viTriLuuTru.create({
-    data: {
-      maViTri: 'KHO-KVB-K1-T1-O1',
-      khoId: khoTong.id,
-      khuVucId: kvGiadung.id,
-      ke: 'K1',
-      tang: 'T1',
-      o: 'O1',
-      sucChua: 10000,
-      trangThai: TrangThaiViTri.PARTIAL,
-      moTa: 'Kệ 1, Tầng 1, Ô 1 - Chứa nồi cơm điện tử',
-    },
-  });
-
-  const viTriKVB_K1_T1_O2 = await prisma.viTriLuuTru.create({
-    data: {
-      maViTri: 'KHO-KVB-K1-T1-O2',
-      khoId: khoTong.id,
-      khuVucId: kvGiadung.id,
-      ke: 'K1',
-      tang: 'T1',
-      o: 'O2',
-      sucChua: 10000,
-      trangThai: TrangThaiViTri.PARTIAL,
-      moTa: 'Kệ 1, Tầng 1, Ô 2 - Chứa quạt điều hòa (Sắp hết)',
-    },
-  });
-
-  // Khu C:
-  const viTriKVC_K1_T1_O1 = await prisma.viTriLuuTru.create({
-    data: {
-      maViTri: 'KHO-KVC-K1-T1-O1',
-      khoId: khoTong.id,
-      khuVucId: kvTieuDung.id,
-      ke: 'K1',
-      tang: 'T1',
-      o: 'O1',
-      sucChua: 10000,
-      trangThai: TrangThaiViTri.PARTIAL,
-      moTa: 'Kệ 1, Tầng 1, Ô 1 - Chứa sữa Vinamilk',
-    },
-  });
-
-  const viTriKVC_K1_T1_O2 = await prisma.viTriLuuTru.create({
-    data: {
-      maViTri: 'KHO-KVC-K1-T1-O2',
-      khoId: khoTong.id,
-      khuVucId: kvTieuDung.id,
-      ke: 'K1',
-      tang: 'T1',
-      o: 'O2',
-      sucChua: 10000,
-      trangThai: TrangThaiViTri.PARTIAL,
-      moTa: 'Kệ 1, Tầng 1, Ô 2 - Chứa nước giặt Omo',
-    },
-  });
-
-  // ========================================================
-  // 7. SỔ TỒN KHO BAN ĐẦU (TonKho tại từng vị trí ô)
-  // ========================================================
-  console.log('📊 Đang ghi nhận tồn kho thực tế ban đầu tại các vị trí ô...');
-
-  // 1. Điện thoại Samsung Galaxy S24: Vị trí KHO-KVA-K1-T1-O1, Tồn: 45 chiếc
-  await prisma.tonKho.create({
-    data: {
-      khoId: khoTong.id,
-      hangHoaId: spGalaxyS24.id,
-      viTriId: viTriKVA_K1_T1_O1.id,
-      soLuongTon: 45,
-      soLuongKhaDung: 45,
-      soLuongTamGiu: 0,
-    },
-  });
-
-  // 2. Màn hình Samsung 27 inch: Vị trí KHO-KVA-K1-T2-O1, Tồn: 60 chiếc
-  await prisma.tonKho.create({
-    data: {
-      khoId: khoTong.id,
-      hangHoaId: spMonitor.id,
-      viTriId: viTriKVA_K1_T2_O1.id,
-      soLuongTon: 60,
-      soLuongKhaDung: 60,
-      soLuongTamGiu: 0,
-    },
-  });
-
-  // 3. Nồi cơm Sunhouse: Vị trí KHO-KVB-K1-T1-O1, Tồn: 85 chiếc
-  await prisma.tonKho.create({
-    data: {
-      khoId: khoTong.id,
-      hangHoaId: spNoiCom.id,
-      viTriId: viTriKVB_K1_T1_O1.id,
-      soLuongTon: 85,
-      soLuongKhaDung: 85,
-      soLuongTamGiu: 0,
-    },
-  });
-
-  // 4. Quạt làm mát Sunhouse: Vị trí KHO-KVB-K1-T1-O2, Tồn: 4 chiếc (Định mức tối thiểu là 10 => CẢNH BÁO TỒN THẤP)
-  await prisma.tonKho.create({
-    data: {
-      khoId: khoTong.id,
-      hangHoaId: spQuat.id,
-      viTriId: viTriKVB_K1_T1_O2.id,
-      soLuongTon: 4,
-      soLuongKhaDung: 4,
-      soLuongTamGiu: 0,
-    },
-  });
-
-  // 5. Sữa Vinamilk: Vị trí KHO-KVC-K1-T1-O1, Tồn: 150 thùng
-  await prisma.tonKho.create({
-    data: {
-      khoId: khoTong.id,
-      hangHoaId: spSuaVnm.id,
-      viTriId: viTriKVC_K1_T1_O1.id,
-      soLuongTon: 150,
-      soLuongKhaDung: 150,
-      soLuongTamGiu: 0,
-    },
-  });
-
-  // 6. Nước giặt OMO: Vị trí KHO-KVC-K1-T1-O2, Tồn: 110 túi
-  await prisma.tonKho.create({
-    data: {
-      khoId: khoTong.id,
-      hangHoaId: spOmo.id,
-      viTriId: viTriKVC_K1_T1_O2.id,
-      soLuongTon: 110,
-      soLuongKhaDung: 110,
-      soLuongTamGiu: 0,
-    },
-  });
-
-  // ========================================================
-  // 8. TỰ ĐỘNG SINH CẢNH BÁO TỒN KHO (CanhBaoTonKho)
-  // ========================================================
-  console.log('⚠️ Đang tạo cảnh báo tồn kho mẫu...');
-  await prisma.canhBaoTonKho.create({
-    data: {
-      khoId: khoTong.id,
-      hangHoaId: spQuat.id,
-      loaiCanhBao: LoaiCanhBao.DUOI_MUC_TOI_THIEU,
-      mucTonHienTai: 4,
-      mucTonToiThieu: 10,
-      mucTonToiDa: 80,
-      trangThai: TrangThaiCanhBao.CHUA_XU_LY,
-      noiDung: 'Mặt hàng "Quạt điều hòa làm mát không khí Sunhouse" tại Kho Tổng Trung Tâm chỉ còn 4 chiếc, thấp hơn định mức tối thiểu (10 chiếc). Cần đề xuất nhập thêm hàng!',
-    },
-  });
-
-  // ========================================================
-  // 9. DỮ LIỆU GIAO DỊCH MẪU: PHIẾU NHẬP, PHIẾU XUẤT & PHIẾU CHUYỂN VỊ TRÍ
-  // ========================================================
-  console.log('📝 Đang tạo các giao dịch mẫu (Phiếu nhập, xuất, chuyển vị trí)...');
-
-  // Phiếu Nhập 1: Đã duyệt (APPROVED) - Lô hàng Samsung S24
-  await prisma.phieuNhapKho.create({
-    data: {
-      maPN: 'PN-202611-001',
-      ngayNhap: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000), // 3 ngày trước
-      khoId: khoTong.id,
-      nhaCungCapId: nccSamsung.id,
-      nguoiLapId: manager.id,
-      nguoiDuyetId: manager.id,
-      ngayDuyet: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
-      trangThai: TrangThaiPhieu.APPROVED,
-      ketQuaKiemTra: 'Hàng nguyên seal, đủ số lượng theo hóa đơn, tem chống hàng giả đầy đủ',
-      tongTien: 45 * 16500000,
-      ghiChu: 'Nhập lô hàng chính hãng Samsung đợt 1 tháng 11',
-      chiTiet: {
-        create: [
-          {
-            hangHoaId: spGalaxyS24.id,
-            viTriId: viTriKVA_K1_T1_O1.id,
-            slYeuCau: 45,
-            slThucNhap: 45,
-            donGiaNhap: 16500000,
-            thanhTien: 45 * 16500000,
-            ghiChu: 'Đã cất gọn vào Ô O1 Kệ K1 Tầng 1 Khu A',
-          },
-        ],
+  for (const branch of branches) {
+    const kho = await prisma.kho.create({
+      data: {
+        maKho: branch.maKho,
+        tenKho: branch.tenKho,
+        diaChi: branch.diaChi,
+        nguoiQuanLyId: branch.manager.id,
       },
-    },
-  });
+    });
 
-  // Phiếu Nhập 2: Đang chờ duyệt (PENDING) - Thử nghiệm duyệt
-  await prisma.phieuNhapKho.create({
-    data: {
-      maPN: 'PN-202611-002',
-      ngayNhap: new Date(),
-      khoId: khoTong.id,
-      nhaCungCapId: nccSunhouse.id,
-      nguoiLapId: manager.id,
-      trangThai: TrangThaiPhieu.PENDING,
-      ketQuaKiemTra: 'Đã kiểm đếm ngoại quan, hàng mới 100%, đang chờ trưởng kho duyệt nhập sổ',
-      tongTien: 30 * 680000,
-      ghiChu: 'Yêu cầu nhập bổ sung 30 nồi cơm điện tử Sunhouse',
-      chiTiet: {
-        create: [
-          {
-            hangHoaId: spNoiCom.id,
-            viTriId: viTriKVB_K1_T1_O1.id,
-            slYeuCau: 30,
-            slThucNhap: 30,
-            donGiaNhap: 680000,
-            thanhTien: 30 * 680000,
-            ghiChu: 'Dự kiến xếp vào kệ K1 Tầng 1 Khu B',
-          },
-        ],
+    const kvElectronics = await prisma.khuVuc.create({
+      data: {
+        maKhuVuc: `${branch.prefix}-KVA`,
+        tenKhuVuc: `Khu A (${branch.prefix}) - Thiết Bị Điện Tử & Giá Trị Cao`,
+        khoId: kho.id,
+        moTa: 'Phòng kín, có camera giám sát và kiểm soát độ ẩm',
       },
-    },
-  });
+    });
 
-  // Phiếu Xuất 1: Đang chờ duyệt (PENDING) - Xuất hàng cho Thế Giới Di Động
-  await prisma.phieuXuatKho.create({
-    data: {
-      maPX: 'PX-202611-001',
-      ngayXuat: new Date(),
-      khoId: khoTong.id,
-      khachHangId: khTgdd.id,
-      nguoiLapId: manager.id,
-      trangThai: TrangThaiPhieu.PENDING,
-      lyDoXuat: 'Xuất giao hàng theo đơn đặt hàng số DH-TGDD-992',
-      tongTien: 10 * 19990000,
-      ghiChu: 'Giao gấp trong ca chiều cho chuỗi cửa hàng TGDD',
-      chiTiet: {
-        create: [
-          {
-            hangHoaId: spGalaxyS24.id,
-            viTriId: viTriKVA_K1_T1_O1.id,
-            slYeuCau: 10,
-            slThucXuat: 10,
-            donGiaXuat: 19990000,
-            thanhTien: 10 * 19990000,
-            ghiChu: 'Lấy từ ô KHO-KVA-K1-T1-O1',
-          },
-        ],
+    const kvGiadung = await prisma.khuVuc.create({
+      data: {
+        maKhuVuc: `${branch.prefix}-KVB`,
+        tenKhuVuc: `Khu B (${branch.prefix}) - Hàng Điện Gia Dụng & Cồng Kềnh`,
+        khoId: kho.id,
+        moTa: 'Khu kệ cao tầng, có lối xe nâng di chuyển chuyên dụng',
       },
-    },
-  });
+    });
 
-  // Phiếu Chuyển Vị Trí 1: Đang chờ duyệt (PENDING) - Chuyển hàng giữa 2 ô trong kho
-  await prisma.phieuChuyenKho.create({
-    data: {
-      maPC: 'PC-202611-001',
-      ngayLap: new Date(),
-      loaiChuyen: LoaiChuyenKho.NOI_BO_KHO,
-      khoNguonId: khoTong.id,
-      khoDichId: khoTong.id,
-      nguoiLapId: manager.id,
-      trangThai: TrangThaiPhieu.PENDING,
-      ghiChu: 'Chuyển 5 điện thoại Galaxy S24 từ ô K1-T1-O1 sang ô dự phòng K1-T1-O2 để sắp xếp lại kệ',
-      chiTiet: {
-        create: [
-          {
-            hangHoaId: spGalaxyS24.id,
-            viTriDiId: viTriKVA_K1_T1_O1.id,  // Vị trí đi (Ô nguồn)
-            viTriDenId: viTriKVA_K1_T1_O2.id, // Vị trí đến (Ô đích)
-            slChuyen: 5,
-            ghiChu: 'Chuyển nội bộ trong Khu A',
-          },
-        ],
+    const kvTieuDung = await prisma.khuVuc.create({
+      data: {
+        maKhuVuc: `${branch.prefix}-KVC`,
+        tenKhuVuc: `Khu C (${branch.prefix}) - Hàng Tiêu Dùng & Thực Phẩm Khô`,
+        khoId: kho.id,
+        moTa: 'Khu bảo quản tiêu chuẩn thoáng mát, pallet sàn',
       },
-    },
-  });
+    });
+
+    const viTriKVA_K1_T1_O1 = await prisma.viTriLuuTru.create({
+      data: {
+        maViTri: `${branch.prefix}-KVA-K1-T1-O1`,
+        khoId: kho.id,
+        khuVucId: kvElectronics.id,
+        ke: 'K1',
+        tang: 'T1',
+        o: 'O1',
+        sucChua: 10000,
+        trangThai: TrangThaiViTri.PARTIAL,
+        moTa: `Kệ 1, Tầng 1, Ô 1 (${branch.maKho}) - Chuyên chứa điện thoại smartphone`,
+      },
+    });
+
+    const viTriKVA_K1_T1_O2 = await prisma.viTriLuuTru.create({
+      data: {
+        maViTri: `${branch.prefix}-KVA-K1-T1-O2`,
+        khoId: kho.id,
+        khuVucId: kvElectronics.id,
+        ke: 'K1',
+        tang: 'T1',
+        o: 'O2',
+        sucChua: 10000,
+        trangThai: TrangThaiViTri.EMPTY,
+        moTa: `Kệ 1, Tầng 1, Ô 2 (${branch.maKho}) - Ô trống dự phòng nhận hàng chuyển vị trí`,
+      },
+    });
+
+    const viTriKVA_K1_T2_O1 = await prisma.viTriLuuTru.create({
+      data: {
+        maViTri: `${branch.prefix}-KVA-K1-T2-O1`,
+        khoId: kho.id,
+        khuVucId: kvElectronics.id,
+        ke: 'K1',
+        tang: 'T2',
+        o: 'O1',
+        sucChua: 10000,
+        trangThai: TrangThaiViTri.PARTIAL,
+        moTa: `Kệ 1, Tầng 2, Ô 1 (${branch.maKho}) - Chứa màn hình hiển thị`,
+      },
+    });
+
+    const viTriKVB_K1_T1_O1 = await prisma.viTriLuuTru.create({
+      data: {
+        maViTri: `${branch.prefix}-KVB-K1-T1-O1`,
+        khoId: kho.id,
+        khuVucId: kvGiadung.id,
+        ke: 'K1',
+        tang: 'T1',
+        o: 'O1',
+        sucChua: 10000,
+        trangThai: TrangThaiViTri.PARTIAL,
+        moTa: `Kệ 1, Tầng 1, Ô 1 (${branch.maKho}) - Chứa nồi cơm điện tử`,
+      },
+    });
+
+    const viTriKVB_K1_T1_O2 = await prisma.viTriLuuTru.create({
+      data: {
+        maViTri: `${branch.prefix}-KVB-K1-T1-O2`,
+        khoId: kho.id,
+        khuVucId: kvGiadung.id,
+        ke: 'K1',
+        tang: 'T1',
+        o: 'O2',
+        sucChua: 10000,
+        trangThai: TrangThaiViTri.PARTIAL,
+        moTa: `Kệ 1, Tầng 1, Ô 2 (${branch.maKho}) - Chứa quạt điều hòa (Sắp hết)`,
+      },
+    });
+
+    const viTriKVC_K1_T1_O1 = await prisma.viTriLuuTru.create({
+      data: {
+        maViTri: `${branch.prefix}-KVC-K1-T1-O1`,
+        khoId: kho.id,
+        khuVucId: kvTieuDung.id,
+        ke: 'K1',
+        tang: 'T1',
+        o: 'O1',
+        sucChua: 10000,
+        trangThai: TrangThaiViTri.PARTIAL,
+        moTa: `Kệ 1, Tầng 1, Ô 1 (${branch.maKho}) - Chứa sữa Vinamilk`,
+      },
+    });
+
+    const viTriKVC_K1_T1_O2 = await prisma.viTriLuuTru.create({
+      data: {
+        maViTri: `${branch.prefix}-KVC-K1-T1-O2`,
+        khoId: kho.id,
+        khuVucId: kvTieuDung.id,
+        ke: 'K1',
+        tang: 'T1',
+        o: 'O2',
+        sucChua: 10000,
+        trangThai: TrangThaiViTri.PARTIAL,
+        moTa: `Kệ 1, Tầng 1, Ô 2 (${branch.maKho}) - Chứa nước giặt Omo`,
+      },
+    });
+
+    // Tồn kho ban đầu cho chi nhánh
+    const stockItems = [
+      { sp: spGalaxyS24, viTri: viTriKVA_K1_T1_O1, qty: branch.s24Qty },
+      { sp: spMonitor, viTri: viTriKVA_K1_T2_O1, qty: branch.monitorQty },
+      { sp: spNoiCom, viTri: viTriKVB_K1_T1_O1, qty: branch.noiComQty },
+      { sp: spQuat, viTri: viTriKVB_K1_T1_O2, qty: branch.quatQty },
+      { sp: spSuaVnm, viTri: viTriKVC_K1_T1_O1, qty: branch.suaQty },
+      { sp: spOmo, viTri: viTriKVC_K1_T1_O2, qty: branch.omoQty },
+    ];
+
+    for (const item of stockItems) {
+      await prisma.tonKho.create({
+        data: {
+          khoId: kho.id,
+          hangHoaId: item.sp.id,
+          viTriId: item.viTri.id,
+          soLuongTon: item.qty,
+          soLuongKhaDung: item.qty,
+          soLuongTamGiu: 0,
+        },
+      });
+    }
+
+    // Cảnh báo tồn kho thấp cho chi nhánh
+    await prisma.canhBaoTonKho.create({
+      data: {
+        khoId: kho.id,
+        hangHoaId: spQuat.id,
+        loaiCanhBao: LoaiCanhBao.DUOI_MUC_TOI_THIEU,
+        mucTonHienTai: branch.quatQty,
+        mucTonToiThieu: 20,
+        mucTonToiDa: 2000,
+        trangThai: TrangThaiCanhBao.CHUA_XU_LY,
+        noiDung: `Mặt hàng "Quạt điều hòa làm mát không khí Sunhouse" tại ${branch.tenKho} chỉ còn ${branch.quatQty} chiếc, thấp hơn định mức tối thiểu (20 chiếc). Cần đề xuất nhập thêm hàng!`,
+      },
+    });
+
+    // Phiếu Nhập 1: Đã duyệt (APPROVED)
+    await prisma.phieuNhapKho.create({
+      data: {
+        maPN: `PN-${branch.prefix}-202611-001`,
+        ngayNhap: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+        khoId: kho.id,
+        nhaCungCapId: nccSamsung.id,
+        nguoiLapId: branch.manager.id,
+        nguoiDuyetId: branch.manager.id,
+        ngayDuyet: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+        trangThai: TrangThaiPhieu.APPROVED,
+        ketQuaKiemTra: 'Hàng nguyên seal, đủ số lượng theo hóa đơn, tem chống hàng giả đầy đủ',
+        tongTien: branch.s24Qty * 16500000,
+        ghiChu: `Nhập lô hàng Samsung đầu kỳ tại ${branch.tenKho}`,
+        chiTiet: {
+          create: [
+            {
+              hangHoaId: spGalaxyS24.id,
+              viTriId: viTriKVA_K1_T1_O1.id,
+              slYeuCau: branch.s24Qty,
+              slThucNhap: branch.s24Qty,
+              donGiaNhap: 16500000,
+              thanhTien: branch.s24Qty * 16500000,
+              ghiChu: `Đã cất gọn vào ô ${viTriKVA_K1_T1_O1.maViTri}`,
+            },
+          ],
+        },
+      },
+    });
+
+    // Phiếu Nhập 2: Đang chờ duyệt (PENDING)
+    await prisma.phieuNhapKho.create({
+      data: {
+        maPN: `PN-${branch.prefix}-202611-002`,
+        ngayNhap: new Date(),
+        khoId: kho.id,
+        nhaCungCapId: nccSunhouse.id,
+        nguoiLapId: branch.manager.id,
+        trangThai: TrangThaiPhieu.PENDING,
+        ketQuaKiemTra: 'Đã kiểm đếm ngoại quan, hàng mới 100%, đang chờ trưởng kho duyệt nhập sổ',
+        tongTien: branch.pendingImportQty * 680000,
+        ghiChu: `Yêu cầu nhập bổ sung ${branch.pendingImportQty} nồi cơm điện tử Sunhouse (${branch.maKho})`,
+        chiTiet: {
+          create: [
+            {
+              hangHoaId: spNoiCom.id,
+              viTriId: viTriKVB_K1_T1_O1.id,
+              slYeuCau: branch.pendingImportQty,
+              slThucNhap: branch.pendingImportQty,
+              donGiaNhap: 680000,
+              thanhTien: branch.pendingImportQty * 680000,
+              ghiChu: `Dự kiến xếp vào ô ${viTriKVB_K1_T1_O1.maViTri}`,
+            },
+          ],
+        },
+      },
+    });
+
+    // Phiếu Xuất 1: Đang chờ duyệt (PENDING)
+    const targetCustomer = branch.maKho === 'KHO-HN' ? khTgdd : khBachHoaXanh;
+    await prisma.phieuXuatKho.create({
+      data: {
+        maPX: `PX-${branch.prefix}-202611-001`,
+        ngayXuat: new Date(),
+        khoId: kho.id,
+        khachHangId: targetCustomer.id,
+        nguoiLapId: branch.manager.id,
+        trangThai: TrangThaiPhieu.PENDING,
+        lyDoXuat: `Xuất giao hàng theo đơn đặt hàng tại ${branch.tenKho}`,
+        tongTien: branch.pendingExportQty * 19990000,
+        ghiChu: `Đơn xuất kho nội bộ chi nhánh ${branch.maKho}`,
+        chiTiet: {
+          create: [
+            {
+              hangHoaId: spGalaxyS24.id,
+              viTriId: viTriKVA_K1_T1_O1.id,
+              slYeuCau: branch.pendingExportQty,
+              slThucXuat: branch.pendingExportQty,
+              donGiaXuat: 19990000,
+              thanhTien: branch.pendingExportQty * 19990000,
+              ghiChu: `Lấy từ ô ${viTriKVA_K1_T1_O1.maViTri}`,
+            },
+          ],
+        },
+      },
+    });
+
+    // Phiếu Chuyển Vị Trí 1: Đang chờ duyệt (PENDING)
+    await prisma.phieuChuyenKho.create({
+      data: {
+        maPC: `PC-${branch.prefix}-202611-001`,
+        ngayLap: new Date(),
+        loaiChuyen: LoaiChuyenKho.NOI_BO_KHO,
+        khoNguonId: kho.id,
+        khoDichId: kho.id,
+        nguoiLapId: branch.manager.id,
+        trangThai: TrangThaiPhieu.PENDING,
+        ghiChu: `Chuyển ${branch.transferQty} Galaxy S24 sang ô dự phòng trong ${branch.tenKho}`,
+        chiTiet: {
+          create: [
+            {
+              hangHoaId: spGalaxyS24.id,
+              viTriDiId: viTriKVA_K1_T1_O1.id,
+              viTriDenId: viTriKVA_K1_T1_O2.id,
+              slChuyen: branch.transferQty,
+              ghiChu: `Chuyển nội bộ tại ${branch.maKho}`,
+            },
+          ],
+        },
+      },
+    });
+  }
 
   // ========================================================
   // 10. LỊCH SỬ THAO TÁC HỆ THỐNG (Audit Log)
@@ -651,10 +624,10 @@ async function main() {
       loaiThaoTac: 'SYSTEM_SEED',
       doiTuong: 'DATABASE',
       doiTuongId: 'INIT',
-      noiDung: 'Khởi tạo hệ thống 1 kho tập trung và nạp dữ liệu mẫu ban đầu thành công',
+      noiDung: 'Khởi tạo hệ thống phân tách 2 chi nhánh (KHO-HN & KHO-HCM) và site chính (ADMIN)',
       duLieuThayDoi: {
-        version: '1.0.0',
-        environment: 'Docker PostgreSQL (1 Kho Duy Nhất)',
+        version: '2.0.0',
+        environment: 'Docker PostgreSQL (Multi-Branch Scoped)',
       },
       ipAddress: '127.0.0.1',
     },

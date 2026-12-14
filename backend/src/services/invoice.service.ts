@@ -416,10 +416,18 @@ export class InvoiceService {
     loaiHoaDon?: string;
     maKho?: string;
     search?: string;
+    userBranchCode?: string | null;
   }) {
     const siteId = getSiteId();
-    const isCentral = siteId === 'SITE_CENTRAL';
-    const branchKho = getBranchWarehouseCode(siteId);
+    const userBranch = query.userBranchCode || null;
+    const isCentral = siteId === 'SITE_CENTRAL' && !userBranch;
+    const branchKho = userBranch || getBranchWarehouseCode(siteId);
+
+    if (!isCentral && branchKho && query.maKho && query.maKho !== 'ALL' && query.maKho !== branchKho) {
+      const err = new Error('Bạn không có quyền truy cập hóa đơn của chi nhánh khác') as Error & { statusCode: number };
+      err.statusCode = 403;
+      throw err;
+    }
 
     await this.syncLocalInvoicesFromApprovedDocs();
 
@@ -513,8 +521,10 @@ export class InvoiceService {
     ngayBaoCao?: string;
     nguonDongBo?: 'AUTO_EOD' | 'MANUAL_SYNC';
     userId?: string;
+    userBranchCode?: string | null;
   }) {
     const siteId = getSiteId();
+    const userBranch = params.userBranchCode || null;
     const targetDate =
       params.ngayBaoCao && /^\d{4}-\d{2}-\d{2}$/.test(params.ngayBaoCao)
         ? params.ngayBaoCao
@@ -522,7 +532,7 @@ export class InvoiceService {
     const nguonDongBo = params.nguonDongBo || 'MANUAL_SYNC';
 
     // Nếu Admin bấm ở Site Chính -> điều phối qua sync_service để HN & HCM cùng chốt sổ qua Kafka
-    if (siteId === 'SITE_CENTRAL') {
+    if (siteId === 'SITE_CENTRAL' && !userBranch) {
       const response = await fetch(`${SYNC_SERVICE_URL}/sync/eod-now`, {
         method: 'POST',
         headers: {
@@ -543,10 +553,10 @@ export class InvoiceService {
       };
     }
 
-    // Thực thi chốt sổ tại Site con (HN / HCM)
+    // Thực thi chốt sổ tại Site con (HN / HCM) hoặc theo chi nhánh người dùng
     await this.syncLocalInvoicesFromApprovedDocs();
 
-    const maKho = getBranchWarehouseCode(siteId);
+    const maKho = userBranch || getBranchWarehouseCode(siteId);
     const kho = maKho
       ? await prisma.kho.findUnique({ where: { maKho } })
       : await prisma.kho.findFirst();
@@ -825,6 +835,7 @@ export class InvoiceService {
     loaiHoaDon?: string;
     maKho?: string;
     search?: string;
+    userBranchCode?: string | null;
   }): Promise<{ filename: string; content: string }> {
     const data = await this.getInvoicesDashboard(query);
     const dateSlug = query.ngayHoaDon && query.ngayHoaDon !== 'ALL' ? query.ngayHoaDon : 'all-dates';

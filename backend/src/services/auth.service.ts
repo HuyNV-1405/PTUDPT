@@ -31,6 +31,7 @@ export class AuthService {
       username: user.username,
       hoTen: user.hoTen,
       role: user.role,
+      maChiNhanh: user.maChiNhanh,
     };
 
     const token = jwt.sign(tokenPayload, JWT_SECRET, {
@@ -59,6 +60,7 @@ export class AuthService {
         email: user.email,
         sdt: user.sdt,
         role: user.role,
+        maChiNhanh: user.maChiNhanh,
       },
     };
   }
@@ -71,6 +73,7 @@ export class AuthService {
     sdt?: string;
     role?: any;
     maNV?: string;
+    maChiNhanh?: string;
   }, ipAddress?: string) {
     if (!data.username || !data.password || !data.hoTen) {
       throw new Error('Vui lòng nhập đầy đủ tên đăng nhập, mật khẩu và họ tên');
@@ -89,6 +92,16 @@ export class AuthService {
     }
 
     const assignedRole = data.role || 'QUAN_LY_KHO';
+    const unameLower = data.username.toLowerCase();
+    const assignedBranch =
+      data.maChiNhanh?.trim() ||
+      (assignedRole === 'ADMIN'
+        ? 'CENTRAL'
+        : unameLower.includes('hn')
+          ? 'KHO-HN'
+          : unameLower.includes('hcm')
+            ? 'KHO-HCM'
+            : null);
 
     const existing = await prisma.user.findFirst({
       where: {
@@ -118,6 +131,7 @@ export class AuthService {
         email: data.email || null,
         sdt: data.sdt || null,
         role: assignedRole,
+        maChiNhanh: assignedBranch,
         trangThai: UserStatus.ACTIVE,
       },
       select: {
@@ -128,6 +142,7 @@ export class AuthService {
         email: true,
         sdt: true,
         role: true,
+        maChiNhanh: true,
         trangThai: true,
         ngayTao: true,
       }
@@ -152,6 +167,7 @@ export class AuthService {
       username: newUser.username,
       hoTen: newUser.hoTen,
       role: newUser.role,
+      maChiNhanh: newUser.maChiNhanh,
     };
 
     const token = jwt.sign(tokenPayload, JWT_SECRET, {
@@ -175,6 +191,7 @@ export class AuthService {
         email: true,
         sdt: true,
         role: true,
+        maChiNhanh: true,
         trangThai: true,
         ngayTao: true,
       },
@@ -197,6 +214,7 @@ export class AuthService {
         email: true,
         sdt: true,
         role: true,
+        maChiNhanh: true,
         trangThai: true,
         ngayTao: true,
       },
@@ -212,6 +230,7 @@ export class AuthService {
     email?: string;
     sdt?: string;
     role: any;
+    maChiNhanh?: string;
   }, adminId: string) {
     const existing = await prisma.user.findFirst({
       where: {
@@ -241,6 +260,15 @@ export class AuthService {
         email: data.email || null,
         sdt: data.sdt || null,
         role: data.role,
+        maChiNhanh:
+          data.maChiNhanh?.trim() ||
+          (data.role === 'ADMIN'
+            ? 'CENTRAL'
+            : data.username.toLowerCase().includes('hn')
+              ? 'KHO-HN'
+              : data.username.toLowerCase().includes('hcm')
+                ? 'KHO-HCM'
+                : null),
         trangThai: UserStatus.ACTIVE,
       },
       select: {
@@ -251,6 +279,7 @@ export class AuthService {
         email: true,
         sdt: true,
         role: true,
+        maChiNhanh: true,
         trangThai: true,
         ngayTao: true,
       }
