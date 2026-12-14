@@ -30,6 +30,18 @@ export class OutboxService {
   private static timer: NodeJS.Timeout | null = null;
   private static isFlushing = false;
   private static lastDlqProbeAt = 0;
+  private static lastKafkaProbeAt = 0;
+  private static lastKafkaReachable = false;
+
+  private static async canReachKafka(): Promise<boolean> {
+    const now = Date.now();
+    if (!this.lastKafkaReachable && now - this.lastKafkaProbeAt < 10_000) {
+      return false;
+    }
+    this.lastKafkaProbeAt = now;
+    this.lastKafkaReachable = await isKafkaReachable();
+    return this.lastKafkaReachable;
+  }
 
   static startWorker(intervalMs = 2000) {
     if (this.timer) return;
@@ -92,6 +104,10 @@ export class OutboxService {
       });
 
       if (pendingRows.length === 0) {
+        return { processed: 0, succeeded: 0, failed: 0 };
+      }
+
+      if (!(await this.canReachKafka())) {
         return { processed: 0, succeeded: 0, failed: 0 };
       }
 

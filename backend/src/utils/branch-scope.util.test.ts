@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Role } from '@prisma/client';
 import {
   getUserBranchCode,
+  getRequestBranchCode,
   resolveScopedKhoId,
   assertWarehouseOwnership,
 } from './branch-scope.util';
@@ -22,21 +23,33 @@ describe('branch-scope.util', () => {
     vi.clearAllMocks();
   });
 
-  it('returns null (unrestricted) for ADMIN regardless of maChiNhanh', () => {
+  it('returns null (unrestricted) for ADMIN at central site and filters when ADMIN selects a branch site header', () => {
     expect(
       getUserBranchCode({ role: Role.ADMIN, maChiNhanh: 'CENTRAL', username: 'admin' })
     ).toBeNull();
     expect(
-      getUserBranchCode({ role: Role.ADMIN, maChiNhanh: 'KHO-HN', username: 'admin_hn' })
+      getUserBranchCode({ role: Role.ADMIN, maChiNhanh: 'CENTRAL', username: 'admin' }, 'SITE_CENTRAL')
     ).toBeNull();
+    expect(
+      getUserBranchCode({ role: Role.ADMIN, maChiNhanh: 'CENTRAL', username: 'admin' }, 'SITE_HN')
+    ).toBe('KHO-HN');
+    expect(
+      getRequestBranchCode({
+        user: { role: Role.ADMIN, maChiNhanh: 'CENTRAL', username: 'admin' },
+        headers: { 'x-active-site': 'SITE_HCM' },
+      })
+    ).toBe('KHO-HCM');
   });
 
-  it('returns explicit branch code for branch manager accounts', () => {
+  it('locks branch manager accounts to their own branch and ignores any X-Active-Site header', () => {
     expect(
-      getUserBranchCode({ role: Role.QUAN_LY_KHO, maChiNhanh: 'KHO-HCM', username: 'kho_hcm' })
+      getUserBranchCode({ role: Role.QUAN_LY_KHO, maChiNhanh: 'KHO-HCM', username: 'kho_hcm' }, 'SITE_HN')
     ).toBe('KHO-HCM');
     expect(
-      getUserBranchCode({ role: Role.QUAN_LY_KHO, maChiNhanh: 'KHO-HN', username: 'kho_hn' })
+      getRequestBranchCode({
+        user: { role: Role.QUAN_LY_KHO, maChiNhanh: 'KHO-HN', username: 'kho_hn' },
+        headers: { 'x-active-site': 'SITE_CENTRAL' },
+      })
     ).toBe('KHO-HN');
   });
 

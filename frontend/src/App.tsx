@@ -240,9 +240,7 @@ export const App: React.FC = () => {
     } else if (un.includes('hcm')) {
       setActiveSite('SITE_HCM');
     } else if (user.role === 'ADMIN') {
-      if (!localStorage.getItem('wms_active_site_id')) {
-        setActiveSite('SITE_CENTRAL');
-      }
+      setActiveSite('SITE_CENTRAL');
     }
 
     showToast(`Đăng nhập thành công! Hệ thống tự động gán vào: ${user.hoTen}`);

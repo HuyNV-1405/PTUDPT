@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { DispatchService } from '../services/dispatch.service';
 import { sendSuccess, sendError } from '../utils/response.util';
-import { getUserBranchCode } from '../utils/branch-scope.util';
+import { getRequestBranchCode } from '../utils/branch-scope.util';
 import { TrangThaiPhieu } from '@prisma/client';
 
 export class DispatchController {
@@ -11,7 +11,7 @@ export class DispatchController {
       const dispatches = await DispatchService.getAllDispatches({
         khoId: khoId as string,
         trangThai: trangThai as TrangThaiPhieu,
-        branchCode: getUserBranchCode(req.user),
+        branchCode: getRequestBranchCode(req),
       });
       return sendSuccess(res, dispatches, 'Lấy danh sách phiếu xuất kho thành công');
     } catch (error: any) {
@@ -22,7 +22,7 @@ export class DispatchController {
   static async getById(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const dispatch = await DispatchService.getDispatchById(id, getUserBranchCode(req.user));
+      const dispatch = await DispatchService.getDispatchById(id, getRequestBranchCode(req));
       return sendSuccess(res, dispatch, 'Lấy thông tin phiếu xuất kho thành công');
     } catch (error: any) {
       return sendError(res, error.message, error.statusCode || 404);
@@ -35,7 +35,7 @@ export class DispatchController {
       if (!khoId || !items || !Array.isArray(items)) {
         return sendError(res, 'Vui lòng cung cấp khoId và danh sách items cần kiểm tra', 400);
       }
-      const check = await DispatchService.checkInventoryAvailability(khoId, items, getUserBranchCode(req.user));
+      const check = await DispatchService.checkInventoryAvailability(khoId, items, getRequestBranchCode(req));
       return sendSuccess(res, check, 'Kiểm tra tồn kho thành công');
     } catch (error: any) {
       return sendError(res, error.message, error.statusCode || 400);
@@ -47,7 +47,7 @@ export class DispatchController {
       if (!req.user) {
         return sendError(res, 'Chưa xác thực người dùng', 401);
       }
-      const dispatch = await DispatchService.createDispatch(req.body, req.user.id, getUserBranchCode(req.user));
+      const dispatch = await DispatchService.createDispatch(req.body, req.user.id, getRequestBranchCode(req));
       return sendSuccess(res, dispatch, 'Lập phiếu xuất kho thành công', 201);
     } catch (error: any) {
       return sendError(res, error.message, error.statusCode || 400);
@@ -61,7 +61,7 @@ export class DispatchController {
       }
       const { id } = req.params;
       const ipAddress = req.ip || req.socket.remoteAddress;
-      const approved = await DispatchService.approveDispatch(id, req.user.id, ipAddress, getUserBranchCode(req.user));
+      const approved = await DispatchService.approveDispatch(id, req.user.id, ipAddress, getRequestBranchCode(req));
       return sendSuccess(res, approved, 'Phê duyệt và ghi sổ trừ tồn kho thành công');
     } catch (error: any) {
       return sendError(res, error.message, error.statusCode || 400);
@@ -75,7 +75,7 @@ export class DispatchController {
       }
       const { id } = req.params;
       const { lyDo } = req.body;
-      const rejected = await DispatchService.rejectDispatch(id, req.user.id, lyDo, getUserBranchCode(req.user));
+      const rejected = await DispatchService.rejectDispatch(id, req.user.id, lyDo, getRequestBranchCode(req));
       return sendSuccess(res, rejected, 'Đã từ chối phiếu xuất và hoàn trả tồn khả dụng');
     } catch (error: any) {
       return sendError(res, error.message, error.statusCode || 400);

@@ -8,15 +8,29 @@ export function createForbiddenError(message: string): Error & { statusCode: num
   return err;
 }
 
+export function normalizeBranchHeader(activeSiteHeader?: string | string[]): string | null {
+  const raw = Array.isArray(activeSiteHeader) ? activeSiteHeader[0] : activeSiteHeader;
+  const val = raw?.trim().toUpperCase();
+  if (val === 'SITE_HN' || val === 'KHO-HN') return 'KHO-HN';
+  if (val === 'SITE_HCM' || val === 'KHO-HCM') return 'KHO-HCM';
+  return null;
+}
+
 /**
  * Trả về mã chi nhánh giới hạn của người dùng (ví dụ: 'KHO-HN', 'KHO-HCM').
- * Tài khoản ADMIN luôn trả về null (có quyền truy cập toàn bộ các kho).
+ * - Nhân viên/Quản lý kho chi nhánh: luôn khóa cứng theo chi nhánh của tài khoản, bỏ qua header site.
+ * - Tài khoản ADMIN: trả về null (toàn hệ thống) khi ở SITE_CENTRAL, hoặc lọc theo chi nhánh nếu đang chọn SITE_HN / SITE_HCM trên Header.
  */
 export function getUserBranchCode(
-  user?: Pick<AuthenticatedUser, 'role' | 'maChiNhanh' | 'username'>
+  user?: Pick<AuthenticatedUser, 'role' | 'maChiNhanh' | 'username'>,
+  activeSiteHeader?: string | string[]
 ): string | null {
-  if (!user || user.role === Role.ADMIN) {
+  if (!user) {
     return null;
+  }
+
+  if (user.role === Role.ADMIN) {
+    return normalizeBranchHeader(activeSiteHeader);
   }
 
   const branch = user.maChiNhanh?.trim();
@@ -29,6 +43,13 @@ export function getUserBranchCode(
   if (uname.includes('hcm')) return 'KHO-HCM';
 
   return null;
+}
+
+export function getRequestBranchCode(req: {
+  user?: Pick<AuthenticatedUser, 'role' | 'maChiNhanh' | 'username'>;
+  headers?: Record<string, string | string[] | undefined>;
+}): string | null {
+  return getUserBranchCode(req.user, req.headers?.['x-active-site']);
 }
 
 /**

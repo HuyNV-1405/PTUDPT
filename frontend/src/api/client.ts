@@ -112,17 +112,19 @@ export const setActiveSite = (siteId: string) => {
 
 const api = axios.create({
   baseURL: resolveApiUrl(getActiveSite()),
+  timeout: 20000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Interceptor tự động gắn JWT Token và trỏ đúng Site Base URL
+// Interceptor tự động gắn JWT Token, site đang xem và trỏ đúng Site Base URL
 api.interceptors.request.use((config) => {
   const activeSite = getActiveSite();
   if (config.url && !config.url.startsWith('http')) {
     config.baseURL = resolveApiUrl(activeSite);
   }
+  config.headers['X-Active-Site'] = activeSite.id;
 
   const token = localStorage.getItem('wms_token');
   if (token) {

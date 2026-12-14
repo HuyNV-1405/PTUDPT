@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { InvoiceService } from '../services/invoice.service';
 import { sendSuccess, sendError } from '../utils/response.util';
-import { getUserBranchCode } from '../utils/branch-scope.util';
+import { getRequestBranchCode } from '../utils/branch-scope.util';
 
 export class InvoiceController {
   static async list(req: Request, res: Response) {
@@ -12,7 +12,7 @@ export class InvoiceController {
         loaiHoaDon,
         maKho,
         search,
-        userBranchCode: getUserBranchCode(req.user),
+        userBranchCode: getRequestBranchCode(req),
       });
       return sendSuccess(res, data, 'Lấy dữ liệu hóa đơn thành công');
     } catch (error: any) {
@@ -28,7 +28,7 @@ export class InvoiceController {
         ngayBaoCao,
         nguonDongBo: 'MANUAL_SYNC',
         userId,
-        userBranchCode: getUserBranchCode(req.user),
+        userBranchCode: getRequestBranchCode(req),
       });
       return sendSuccess(res, result, 'Chốt & đồng bộ hóa đơn cuối ngày qua Kafka thành công');
     } catch (error: any) {
@@ -45,7 +45,7 @@ export class InvoiceController {
         loaiHoaDon,
         maKho,
         search,
-        userBranchCode: getUserBranchCode(req.user),
+        userBranchCode: getRequestBranchCode(req),
       });
 
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');

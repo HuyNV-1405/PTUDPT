@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { ProductService } from '../services/product.service';
 import { sendSuccess, sendError } from '../utils/response.util';
-import { getUserBranchCode } from '../utils/branch-scope.util';
+import { getRequestBranchCode } from '../utils/branch-scope.util';
 
 export class ProductController {
   static async getAll(req: Request, res: Response) {
@@ -11,7 +11,7 @@ export class ProductController {
         search: search as string,
         loaiHangId: loaiHangId as string,
         nhaCungCapId: nhaCungCapId as string,
-        branchCode: getUserBranchCode(req.user),
+        branchCode: getRequestBranchCode(req),
       });
       return sendSuccess(res, products, 'Lấy danh sách hàng hóa thành công');
     } catch (error: any) {
@@ -22,7 +22,7 @@ export class ProductController {
   static async getById(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const product = await ProductService.getProductById(id, getUserBranchCode(req.user));
+      const product = await ProductService.getProductById(id, getRequestBranchCode(req));
       return sendSuccess(res, product, 'Lấy thông tin hàng hóa thành công');
     } catch (error: any) {
       return sendError(res, error.message, error.statusCode || 404);

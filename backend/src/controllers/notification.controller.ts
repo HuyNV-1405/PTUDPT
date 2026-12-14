@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { NotificationService } from '../services/notification.service';
 import { sendSuccess, sendError } from '../utils/response.util';
-import { getUserBranchCode } from '../utils/branch-scope.util';
+import { getRequestBranchCode } from '../utils/branch-scope.util';
 
 export class NotificationController {
   static async getMyNotifications(req: Request, res: Response) {
@@ -12,7 +12,7 @@ export class NotificationController {
       const notifications = await NotificationService.getNotificationsForUser(
         req.user.id,
         req.user.role,
-        getUserBranchCode(req.user)
+        getRequestBranchCode(req)
       );
       return sendSuccess(res, notifications, 'Lấy danh sách thông báo thành công');
     } catch (error: any) {

@@ -59,6 +59,12 @@ export const DispatchesView: React.FC<DispatchesViewProps> = ({
 
   // Form state
   const [khoId, setKhoId] = useState(warehouses[0]?.id || '');
+
+  useEffect(() => {
+    if (warehouses.length > 0 && !warehouses.some((w) => w.id === khoId)) {
+      setKhoId(warehouses[0].id);
+    }
+  }, [warehouses, khoId]);
   const [khachHangId, setKhachHangId] = useState(customers[0]?.id || '');
   const [isCustomCustomer, setIsCustomCustomer] = useState(false);
   const [customCustomerName, setCustomCustomerName] = useState('');
