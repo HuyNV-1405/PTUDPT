@@ -26,7 +26,7 @@ services:
   # Backend API (Image from GHCR)
   # =========================================================================
   backend:
-    image: ghcr.io/tranquangminh3011/ptudpt-backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/huynv-1405/ptudpt-backend:${IMAGE_TAG:-latest}
     container_name: wms_prod_backend
     restart: unless-stopped
     depends_on:
@@ -59,7 +59,7 @@ services:
   # Frontend Web UI (Nginx + React Dist Image from GHCR)
   # =========================================================================
   frontend:
-    image: ghcr.io/tranquangminh3011/ptudpt-frontend:${IMAGE_TAG:-latest}
+    image: ghcr.io/huynv-1405/ptudpt-frontend:${IMAGE_TAG:-latest}
     container_name: wms_prod_frontend
     restart: unless-stopped
     depends_on:
@@ -74,7 +74,7 @@ services:
   # Cross-Site Sync & EOD Worker (Image from GHCR)
   # =========================================================================
   sync_service:
-    image: ghcr.io/tranquangminh3011/ptudpt-sync-service:${IMAGE_TAG:-latest}
+    image: ghcr.io/huynv-1405/ptudpt-sync-service:${IMAGE_TAG:-latest}
     container_name: wms_prod_sync_service
     restart: unless-stopped
     depends_on:
