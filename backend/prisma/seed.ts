@@ -63,6 +63,20 @@ async function main() {
     },
   });
 
+  await prisma.user.create({
+    data: {
+      maNV: 'KHOHCM01',
+      username: 'kho_hcm',
+      password: bcrypt.hashSync('Khohcm@123', salt),
+      hoTen: 'Trần Thị Thủ Kho TP.HCM',
+      email: 'khohcm@wms.com',
+      sdt: '0923456789',
+      role: Role.QUAN_LY_KHO,
+      maChiNhanh: 'KHO-HCM',
+      trangThai: UserStatus.ACTIVE,
+    },
+  });
+
   // ========================================================
   // 3. MASTER DATA: DANH MỤC HÀNG HÓA (LoaiHang)
   // ========================================================
@@ -651,6 +665,7 @@ async function main() {
   console.log('DANH SÁCH TÀI KHOẢN MẪU (Mật khẩu đã băm bcrypt):');
   console.log('1. Quản trị viên (Admin):    admin / Admin@123');
   console.log('2. Quản lý kho HN:           kho_hn / Khohn@123');
+  console.log('3. Quản lý kho HCM:          kho_hcm / Khohcm@123');
   console.log('========================================================');
 }
 

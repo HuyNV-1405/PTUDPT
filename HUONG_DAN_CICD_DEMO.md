@@ -8,8 +8,8 @@ Tài liệu gọn nhất để demo bài **"Xây dựng pipeline CI/CD hoàn ch�
 
 ## 1. Cấu hình GitHub & Cài đặt một lần trên Ubuntu VirtualBox VM
 
-### 1.1. Bật quyền cho GitHub Actions (Không cần tạo thêm Secret nào)
-Pipeline sử dụng sẵn `GITHUB_TOKEN` tự động của GitHub (không cần `VM_HOST`, `VM_USER`, `VM_SSH_KEY`, `GHCR_PAT`). Chỉ cần kiểm tra 1 mục trên Repo:
+### 1.1. Bật quyền cho GitHub Actions 
+Pipeline sử dụng sẵn `GITHUB_TOKEN` tự động của GitHub . Chỉ cần kiểm tra 1 mục trên Repo:
 - Vào repo `https://github.com/TRANQUANGMINH3011/PTUDPT` $\rightarrow$ **Settings** $\rightarrow$ **Actions** $\rightarrow$ **General** $\rightarrow$ mục **Workflow permissions** $\rightarrow$ chọn **Read and write permissions** $\rightarrow$ **Save**.
 
 ### 1.2. Chỉnh Port Forwarding trên VirtualBox (để Chrome trên Windows mở được Web trong VM)
