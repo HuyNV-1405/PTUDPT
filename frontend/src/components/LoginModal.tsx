@@ -141,7 +141,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             {mode === 'LOGIN' ? <Shield className="w-5 h-5 text-white" /> : <UserPlus className="w-5 h-5 text-white" />}
           </div>
           <h3 className="text-base font-bold">
-            {mode === 'LOGIN' ? 'Đăng Nhập Hệ Thống Quản Lý Kho' : 'Đăng Ký Tài Khoản Mới'}
+            {mode === 'LOGIN' ? 'Đăng Nhập Hệ Thống Quản Lý Kho CI/CD' : 'Đăng Ký Tài Khoản Mới'}
           </h3>
           <p className="text-[11px] text-red-100 mt-0.5">
             {mode === 'LOGIN'
@@ -168,11 +168,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               setMode('LOGIN');
               setError('');
             }}
-            className={`flex-1 py-2.5 text-xs font-bold flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
-              mode === 'LOGIN'
+            className={`flex-1 py-2.5 text-xs font-bold flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${mode === 'LOGIN'
                 ? 'border-red-600 text-red-600 bg-white shadow-2xs'
                 : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/60'
-            }`}
+              }`}
           >
             <LogIn className="w-3.5 h-3.5" />
             <span>Đăng Nhập</span>
@@ -183,11 +182,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               setMode('REGISTER');
               setError('');
             }}
-            className={`flex-1 py-2.5 text-xs font-bold flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
-              mode === 'REGISTER'
+            className={`flex-1 py-2.5 text-xs font-bold flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${mode === 'REGISTER'
                 ? 'border-red-600 text-red-600 bg-white shadow-2xs'
                 : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/60'
-            }`}
+              }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Đăng Ký Tài Khoản</span>
