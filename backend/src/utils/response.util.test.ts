@@ -27,7 +27,7 @@ describe('response.util', () => {
 
     sendSuccess(res, { id: 'item-1' });
 
-    expect(statusSpy).toHaveBeenCalledWith(200);
+    expect(statusSpy).toHaveBeenCalledWith(201);
     expect(jsonSpy).toHaveBeenCalledWith({
       success: true,
       message: 'Thao tác thành công',
